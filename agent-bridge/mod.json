@@ -1,0 +1,23 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "agent-bridge",
+    "name": "Project: Agent Bridge",
+    "version": "0.1.0-dev.64",
+    "author": "Polarity",
+    "description": "Read and edit the active Bitwig project from a local CLI or MCP client.",
+    "area": "Project",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.7",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "targets": {},
+  "hooks": [],
+  "resources": {
+    "readme": {"kind": "file", "path": "README.md", "media_type": "text/markdown"},
+    "endpoint": {"kind": "file", "path": "endpoint.json", "persistence": "created"}
+  }
+}

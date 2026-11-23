@@ -75,7 +75,7 @@ def main():
                         help="Use a released dependency ZIP outside the bundled frameworks")
     parser.add_argument(
         "--mod", choices=(*PIANO_ROLL_MODS, "repitch-transpose", "popup-live-preview", "note-intervals", "chord-tools",
-                          "external-audio-editor", "lock-states", "scalpel-stems")
+                          "external-audio-editor", "lock-states", "scalpel-stems", "agent-bridge", "grid-tutorial-log")
     )
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent

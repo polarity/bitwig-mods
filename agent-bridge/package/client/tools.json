@@ -1,0 +1,1850 @@
+[
+  {
+    "name": "bridge_status",
+    "description": "Check the local Patchbay bridge and whether a Bitwig project is active.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "ui_status",
+    "description": "Report visible Bitwig windows, the active Dashboard page, focus and blocking dialogs. Returns a timestamped snapshot when Bitwig's UI queue is busy and checks native Windows dialogs independently.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {}}
+  },
+  {
+    "name": "project_get",
+    "description": "Inspect the active project's saved path, tempo, meter, global key signature, metadata, main and nested tracks, returns, master, cue markers and launcher scene count. Retrieve project_id and track IDs here before editing.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "properties": {"project_id": {"type": "string"}}, "additionalProperties": false}
+  },
+  {
+    "name": "project_edit_batch",
+    "description": "Apply ordered model edits in one native Undo step. Supply the project_id once and use the same argument names as the individual tools. If an edit fails, revert earlier changes in this batch.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "operations"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 256, "description": "Label shown in Bitwig's Undo menu with the Agent prefix."},
+        "operations": {
+          "type": "array", "minItems": 1, "maxItems": 64,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["tool", "arguments"],
+            "properties": {
+              "tool": {"enum": ["arrangement_move_section","arrangement_duplicate_section", "arrangement_insert_section", "arrangement_insert_time", "arrangement_remove_section", "arrangement_ripple_move_section", "arrangement_reorder_sections", "arrangement_meter_edit", "arrangement_tempo_edit","arrangement_tempo_from_audio","project_update","transport_set_loop","cue_add","cue_update","cue_delete","scene_update","scene_duplicate","scene_delete","launcher_slot_set_stop_button","track_add","track_update","clip_add_notes","clip_edit_notes","clip_update","clip_duplicate","clip_delete","clip_move","clip_trim","clip_split","clip_slice_in_place","clip_consolidate","clip_edit_audio_events","clip_apply_fades","clip_edit_event_repeats","clip_edit_event_operators","clip_comp_edit","automation_set_point","automation_move_point","automation_delete_point","grid_create","grid_edit"]},
+              "arguments": {"type": "object"}
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "project_history_get",
+    "description": "Inspect the next Undo and Redo steps of the active Bitwig project. Each available step includes its current native label and session-scoped ID. Read this again after an edit, Undo, or Redo.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "project_undo",
+    "description": "Undo the next native history step if expected_step_id or expected_label matches it. Use project_history_get for the exact step ID, or use the undo_label returned by a batch or ripple edit.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "anyOf": [{"required": ["expected_label"]}, {"required": ["expected_step_id"]}],
+      "properties": {"project_id": {"type": "string"}, "expected_label": {"type": "string", "minLength": 1},
+        "expected_step_id": {"type": "string", "minLength": 1}}
+    }
+  },
+  {
+    "name": "project_redo",
+    "description": "Redo the next native history step if expected_step_id or expected_label matches it. Use project_history_get to get that step's ID and label.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "anyOf": [{"required": ["expected_label"]}, {"required": ["expected_step_id"]}],
+      "properties": {"project_id": {"type": "string"}, "expected_label": {"type": "string", "minLength": 1},
+        "expected_step_id": {"type": "string", "minLength": 1}}
+    }
+  },
+  {
+    "name": "arrangement_move_section",
+    "description": "Move a time range of Arranger clips and automation together. Clips crossing either boundary are sliced. The destination range must be empty and disjoint. Omit track_ids to include all tracks and cue markers.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id", "start_beat", "end_beat", "destination_beat"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Exclusive end in quarter-note beats."},
+        "destination_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"}, "description": "Tracks on which to edit the range. Selecting a group includes its descendants."}
+      }
+    }
+  },
+  {
+    "name": "arrangement_duplicate_section",
+    "description": "Duplicate a time range of Arranger clips and automation together. Clips crossing either boundary are sliced. The destination range must be empty and disjoint. Omit track_ids to include all tracks and cue markers.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id", "start_beat", "end_beat", "destination_beat"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Exclusive end in quarter-note beats."},
+        "destination_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"}, "description": "Tracks on which to edit the range. Selecting a group includes its descendants."}
+      }
+    }
+  },
+  {
+    "name": "arrangement_insert_section",
+    "description": "Ripple-duplicate an Arranger section selected by beats or cue names or IDs. Copies the section and shifts following material right. With start_cue alone, duplicate immediately after that section. Use destination_beat or destination_cue to choose another insertion point. Omit track_ids for the whole Arranger, including cue markers.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id"],
+      "allOf": [
+        {"oneOf": [{"required": ["start_beat"]}, {"required": ["start_cue"]}]},
+        {"anyOf": [{"required": ["start_cue"]}, {"required": ["end_beat"]}, {"required": ["end_cue"]}]},
+        {"not": {"required": ["end_beat", "end_cue"]}},
+        {"anyOf": [{"required": ["start_cue"]}, {"required": ["destination_beat"]}, {"required": ["destination_cue"]}]},
+        {"not": {"required": ["destination_beat", "destination_cue"]}}
+      ],
+      "properties": {
+        "project_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Exclusive end, in quarter-note beats."},
+        "destination_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "start_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID marking the source start. The source ends at the next later cue or the last Arranger clip end by default."},
+        "end_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID marking the exclusive source end."},
+        "destination_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID before which to insert the copy."},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"}, "description": "Tracks to copy and shift. Selecting a group includes its descendants."}
+      }
+    }
+  },
+  {
+    "name": "arrangement_insert_time",
+    "description": "Insert blank time on the selected tracks at start_beat. Shift later material right by end_beat minus start_beat. Omit track_ids for the whole Arranger, including cue markers.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id", "start_beat", "end_beat"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Exclusive end, in quarter-note beats."},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"}, "description": "Tracks to shift. Selecting a group includes its descendants."}
+      }
+    }
+  },
+  {
+    "name": "arrangement_remove_section",
+    "description": "Ripple-remove an Arranger section selected by beats or cue names or IDs. Later material shifts left to close the gap. Omit track_ids to remove the section and its cue markers from the whole Arranger.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id"],
+      "allOf": [
+        {"oneOf": [{"required": ["start_beat"]}, {"required": ["start_cue"]}]},
+        {"anyOf": [{"required": ["start_cue"]}, {"required": ["end_beat"]}, {"required": ["end_cue"]}]},
+        {"not": {"required": ["end_beat", "end_cue"]}}
+      ],
+      "properties": {
+        "project_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Exclusive end, in quarter-note beats."},
+        "start_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID marking the source start. The source ends at the next later cue or the last Arranger clip end by default."},
+        "end_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID marking the exclusive source end."},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"}, "description": "Tracks to remove the range from and shift. Selecting a group includes its descendants."}
+      }
+    }
+  },
+  {
+    "name": "arrangement_list_sections",
+    "description": "List Arranger sections delimited by cue markers, in timeline order, with names, cue IDs and beat ranges. The last cue uses the last Arranger clip end when available.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"project_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "arrangement_ripple_move_section",
+    "description": "Ripple-move an Arranger section specified by beats or cue names or IDs. For example, use start_cue Refrain and destination_cue Strophe to move Refrain before Strophe. Omit the end with a start_cue to use the next later cue or the last Arranger clip end. The destination refers to the original timeline. Omit track_ids to move on all tracks and carry cue markers with the edit.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id"],
+      "allOf": [
+        {"oneOf": [{"required": ["start_beat"]}, {"required": ["start_cue"]}]},
+        {"anyOf": [{"required": ["start_cue"]}, {"required": ["end_beat"]}, {"required": ["end_cue"]}]},
+        {"not": {"required": ["end_beat", "end_cue"]}},
+        {"oneOf": [{"required": ["destination_beat"]}, {"required": ["destination_cue"]}]}
+      ],
+      "properties": {
+        "project_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Exclusive source end, in quarter-note beats."},
+        "destination_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Insertion point on the original timeline. For a later destination, closing the source gap subtracts the section length from this beat."},
+        "start_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID marking the start of the source. Duplicate names require an ID from arrangement_list_sections."},
+        "end_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID marking the exclusive source end."},
+        "destination_cue": {"type": "string", "minLength": 1, "description": "Cue name or ID before which to insert the section."},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"}, "description": "Tracks to move and shift. Selecting a group includes its descendants."}
+      }
+    }
+  },
+  {
+    "name": "arrangement_reorder_sections",
+    "description": "Reorder cue-defined sections in one native Undo step. Supply cue IDs or unique names in the desired order. The selected sections fill their original slots in the new order. Pass track_ids to move clips and automation on selected tracks or groups while using the cues as fixed time references. Omit track_ids to reorder the whole Arranger, including cue markers.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id", "order"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "order": {"type": "array", "minItems": 2, "maxItems": 64, "uniqueItems": true,
+                  "items": {"type": "string", "minLength": 1, "maxLength": 4096}},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "string"},
+                      "description": "Tracks to reorder. Selecting a group includes its descendants and returns."}
+      }
+    }
+  },
+  {
+    "name": "project_new",
+    "description": "Open a new Bitwig project tab with the given name. Then call project_get for the new project's ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 128}}
+    }
+  },
+  {
+    "name": "project_open",
+    "description": "Open a local native .bwproject file in Bitwig. Call project_get afterward for the active project ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"type": "string", "description": "Absolute path to an existing .bwproject file."}}
+    }
+  },
+  {
+    "name": "project_save_as",
+    "description": "Save the current project as a new native .bwproject file in an existing folder. An existing destination is rejected. Use project_get first.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "path"],
+      "properties": {"project_id": {"type": "string"}, "path": {"type": "string", "description": "Absolute new .bwproject path."}}
+    }
+  },
+  {
+    "name": "project_save",
+    "description": "Save the active project to its existing .bwproject file and wait for Bitwig's confirmation. For an unsaved project use project_save_as.",
+    "mutating": true,
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "project_collect_and_save",
+    "description": "Run Bitwig's native Collect and Save on the existing project file. Copy referenced external media into its project folder and optionally collect Bitwig package media. Wait for the project to be saved.",
+    "mutating": true,
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}, "collect_external": {"type": "boolean", "default": true},
+        "collect_packaged": {"type": "boolean", "default": false}}}
+  },
+  {
+    "name": "preset_get",
+    "description": "Read a .bwpreset file's name, device type, creator, category, tags, description and referenced media using Bitwig's preset reader. An embedded_entry on a media reference identifies its archive entry.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"type": "string", "description": "Absolute path to an existing .bwpreset file."}}}
+  },
+  {
+    "name": "preset_search",
+    "description": "Find local .bwpreset files by case-insensitive filename. Use Bitwig's configured local library paths or provide absolute search directories. Pass a result path to device_load_preset.",
+    "mutating": false,
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
+      "query": {"type": "string", "default": ""},
+      "roots": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "string"}},
+      "offset": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 0},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}}
+  },
+  {
+    "name": "sample_search",
+    "description": "Find local audio sample files by case-insensitive filename. Use Bitwig's configured local library paths or provide absolute search directories. WAV result paths can be passed to clip_import_audio.",
+    "mutating": false,
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
+      "query": {"type": "string", "default": ""},
+      "roots": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "string"}},
+      "offset": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 0},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}}
+  },
+  {
+    "name": "project_export_audio",
+    "description": "Start a native WAV render of the Arranger. Mixdown renders the master output. Stems render selected tracks post-fader, or all top-level non-master tracks if track_ids is omitted. Requires a saved project and a new output directory. Poll project_export_status with the returned export_id.",
+    "mutating": true,
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "output_dir"],
+      "properties": {"project_id": {"type": "string"}, "output_dir": {"type": "string", "description": "Absolute path to a new directory whose parent exists."},
+        "mode": {"type": "string", "enum": ["mixdown", "stems"], "default": "mixdown"},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "default": 0},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "Defaults to the last Arranger clip end. Specify a later beat for effect tails."},
+        "sample_rate": {"type": "integer", "enum": [44100, 48000, 88200, 96000], "default": 48000},
+        "bit_depth": {"type": "integer", "enum": [16, 24, 32], "default": 24, "description": "16- and 24-bit PCM or 32-bit float."}}}
+  },
+  {
+    "name": "project_analyze_audio",
+    "description": "Render an Arranger range through Bitwig and measure sample Peak and raw RMS in dBFS, samples above full scale and integrated loudness in LUFS. Mixdown measures the master. Stems measures selected post-fader tracks, or the top-level non-master tracks if omitted. Requires a saved project and a connected engine. Poll project_audio_analysis_status with the returned analysis_id.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}, "mode": {"enum": ["mixdown", "stems"]},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000}}}
+  },
+  {
+    "name": "project_audio_analysis_status",
+    "description": "Read a mix-analysis job's status and resulting measurements. The result includes frame count, duration, channel levels and integrated LUFS for the 48 kHz render. Silence or a missing complete loudness block is represented by null.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["analysis_id"],
+      "properties": {"analysis_id": {"type": "string"}}}
+  },
+  {
+    "name": "project_export_status",
+    "description": "Read an export job's running, completed or failed status and its output file paths. A completed job has written all listed files. IDs are valid for the current Bitwig session.",
+    "mutating": false,
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["export_id"],
+      "properties": {"export_id": {"type": "string"}}}
+  },
+  {
+    "name": "project_list_tabs",
+    "description": "List open Bitwig project tabs in tab order with tab IDs, names, saved paths, which tab is active, and each project's audio-engine state.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "project_select_tab",
+    "description": "Select a project tab from project_list_tabs. Set activate_engine to connect the audio engine to the target tab, including when it is already selected. An optional project_id guards the current tab before the action. Use the returned project_id for further edits.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["tab_id"],
+      "properties": {"tab_id": {"type": "string"}, "project_id": {"type": "string"},
+        "activate_engine": {"type": "boolean", "default": false}}}
+  },
+  {
+    "name": "audio_engine_status",
+    "description": "Read the selected project's audio-engine connection state (connected, connecting, or not_connected). Use project_list_tabs to read the engine state across open tabs.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "transport_get",
+    "description": "Read playback, Arranger record enable, project-wide recording, playhead, playback start, pending Arranger jump, and Arranger loop. Positions use zero-based quarter-note beats.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "transport_play",
+    "description": "Start playback in the active project with a connected audio engine. Provide position_beat to play or jump to that position without launch quantization. Omit it to use Bitwig's regular Play behavior.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}, "position_beat": {"type": "number", "minimum": 0, "maximum": 1000000}}}
+  },
+  {
+    "name": "transport_record",
+    "description": "Control Arranger recording. Arm enables the Arranger record button without starting playback. Start enables recording and starts playback if needed. The engine can be in count-in when Start returns. Stop disables Arranger recording and keeps playback running. Use track_recording_set to arm tracks and transport_seek to position before starting.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "action"],
+      "properties": {"project_id": {"type": "string"}, "action": {"enum": ["arm", "start", "stop"]}}}
+  },
+  {
+    "name": "recording_settings_get",
+    "description": "Read the active project's native Launcher Record as Takes mode and take length, Arranger punch-in and punch-out, and Arranger and Launcher overdub settings.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "recording_settings_set",
+    "description": "Change one or more native recording settings and return the resulting state. Enable launcher_record_as_takes and set take_length_beats before starting an audio recording in an empty Launcher slot. Take length is in quarter-note beats and controls each cycle of the comp recording. Arranger punch gates recording at the loop boundaries. Arranger and Launcher overdub use Bitwig's note recording modes.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"], "minProperties": 2,
+      "properties": {"project_id": {"type": "string"}, "launcher_record_as_takes": {"type": "boolean"},
+        "take_length_beats": {"type": "number", "minimum": 1, "maximum": 4000},
+        "punch_in": {"type": "boolean"}, "punch_out": {"type": "boolean"},
+        "arranger_overdub": {"type": "boolean"}, "launcher_overdub": {"type": "boolean"}}}
+  },
+  {
+    "name": "metronome_get",
+    "description": "Read the selected project's native metronome toggle, level in dB, and Play Ticks switch.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "metronome_set",
+    "description": "Change one or more of the selected project's native metronome settings. Returns the current project settings.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"], "minProperties": 2,
+      "properties": {"project_id": {"type": "string"}, "enabled": {"type": "boolean"},
+        "level_db": {"type": "number", "minimum": -48, "maximum": 0}, "play_ticks": {"type": "boolean"}}}
+  },
+  {
+    "name": "count_in_get",
+    "description": "Read Bitwig's application-wide Pre-roll preferences: length in bars and whether the metronome should play during the count-in. Available before a project opens.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {}}
+  },
+  {
+    "name": "count_in_set",
+    "description": "Change Bitwig's application-wide Pre-roll preferences. Set bars to 0 to disable the count-in, or to 1, 2 or 4. play_metronome controls whether the metronome plays during pre-roll even when the project metronome is off. Returns the current preferences.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {"bars": {"type": "integer", "enum": [0, 1, 2, 4]}, "play_metronome": {"type": "boolean"}}}
+  },
+  {
+    "name": "transport_stop",
+    "description": "Stop the active project's transport. Calling this again while stopped preserves the current position.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}}}
+  },
+  {
+    "name": "transport_seek",
+    "description": "Move the active project's playhead to position_beat without changing whether the transport is playing. Positions use zero-based quarter-note beats.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "position_beat"],
+      "properties": {"project_id": {"type": "string"}, "position_beat": {"type": "number", "minimum": 0, "maximum": 1000000}}}
+  },
+  {
+    "name": "transport_set_loop",
+    "description": "Set the Arranger loop range and/or enable it. Beats are zero-based quarter notes. A new start by itself preserves the current length. The minimum length is 0.25 beats.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "anyOf": [{"required": ["enabled"]}, {"required": ["start_beat"]}, {"required": ["end_beat"]}],
+      "properties": {"project_id": {"type": "string"}, "enabled": {"type": "boolean"},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000}}}
+  },
+  {
+    "name": "project_scale_catalog",
+    "description": "List the named scales in Bitwig's global Scale dropdown and their semitone intervals from the root. root_notes is ordered by pitch class, with C at index 0. Works without an open project.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "properties": {}}
+  },
+  {
+    "name": "project_update",
+    "description": "Set tempo, meter, the global Root Note and Scale shown in the transport, or project metadata as one Undo step. Supply both numerator and denominator to set meter. For key_signature, use a pitch class and a named scale from project_scale_catalog.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "tempo_bpm": {"type": "number", "minimum": 20, "maximum": 666},
+        "numerator": {"type": "integer", "minimum": 1, "maximum": 64},
+        "denominator": {"enum": [1, 2, 4, 8, 16, 32]},
+        "key_signature": {"type": "object", "additionalProperties": false, "required": ["root_pitch_class", "scale"],
+          "properties": {"root_pitch_class": {"type": "integer", "minimum": 0, "maximum": 11, "description": "C is 0, C# is 1 and B is 11."},
+            "scale": {"type": "string", "description": "Native named scale, for example Minor, Major or Dorian. Case-insensitive."}}},
+        "title": {"type": "string"}, "artist": {"type": "string"}, "comment": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "track_get",
+    "description": "Inspect one track including its group and sibling index, solo, record arm, input monitor mode, mixer, sends with return track IDs, and top-level device chain.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "track_meters_get",
+    "description": "Read native Bitwig Mix view output meters. Omit track_id to include all tracks, group buses, returns and the master. Returns stereo Peak and display-scaled RMS in dB, stereo Peak Hold and overload. A null level means silence. A connected audio engine is required.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false,
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}}
+  },
+  {
+    "name": "track_peak_hold_reset",
+    "description": "Ask Bitwig's audio engine to reset the Peak Hold meter for one track, group bus, return or master. Read track_meters_get to see the updated value. A playing signal can immediately set a new hold.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}}
+  },
+  {
+    "name": "track_add",
+    "description": "Append an instrument, audio, hybrid, group or effect track to the project or to a specific group; returns its track ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "name", "kind"],
+      "properties": {
+        "project_id": {"type": "string"}, "name": {"type": "string"},
+        "kind": {"enum": ["instrument", "audio", "hybrid", "group", "effect"]},
+        "group_id": {"type": "string"}, "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+      }
+    }
+  },
+  {
+    "name": "track_duplicate",
+    "description": "Duplicate one regular, group or effect track using Bitwig's native track duplication. Returns the new track ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "track_update",
+    "description": "Edit track name, color, activation, mute, solo, volume, pan or one existing send. Read send indices or return IDs from track_get. Change amount_db, mode (auto, pre or post), or both.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "name": {"type": "string"}, "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "active": {"type": "boolean"}, "mute": {"type": "boolean"}, "solo": {"type": "boolean"},
+        "volume_db": {"type": "number", "minimum": -120, "maximum": 12},
+        "pan_percent": {"type": "number", "minimum": -100, "maximum": 100},
+        "send": {"type": "object", "additionalProperties": false,
+          "oneOf": [{"required": ["index"]}, {"required": ["target_track_id"]}],
+          "anyOf": [{"required": ["amount_db"]}, {"required": ["mode"]}],
+          "properties": {"index": {"type": "integer", "minimum": 0},
+            "target_track_id": {"type": "string"},
+            "amount_db": {"type": "number", "minimum": -120, "maximum": 12},
+            "mode": {"enum": ["auto", "pre", "post"]}}}
+      }
+    }
+  },
+  {
+    "name": "track_recording_set",
+    "description": "Set record arm and/or input monitor mode for an audio, hybrid or instrument track and return the resulting track state. These session settings are outside Bitwig's project Undo history.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "anyOf": [{"required": ["record_arm"]}, {"required": ["monitor_mode"]}],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "record_arm": {"type": "boolean"}, "monitor_mode": {"enum": ["off", "auto", "on"]}}}
+  },
+  {
+    "name": "launcher_slot_get",
+    "description": "Inspect a Launcher slot on an audio, hybrid or instrument track by track ID and zero-based scene index. Returns its clip ID or null, record queue and recording state, whether the clip is playing, and the slot's stop button setting.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id", "scene_index"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}}}
+  },
+  {
+    "name": "launcher_slot_record",
+    "description": "Queue recording into an empty Launcher slot on an active, armed track, or finish recording and play the result. If queued while stopped, start playback and let the queue trigger. Bitwig applies its current launch quantization. Use launcher_slot_get to confirm queued and active state changes.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "scene_index", "action"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "action": {"enum": ["start", "finish"]}}}
+  },
+  {
+    "name": "launcher_slot_launch",
+    "description": "Launch one clip using its normal Launcher settings. Optionally require the slot to contain a specific clip ID. Use launcher_slot_get or clip_get to confirm playback after launch quantization.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "scene_index"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "clip_id": {"type": "string"}}}
+  },
+  {
+    "name": "launcher_slot_set_stop_button",
+    "description": "Show or remove the stop button in one empty Launcher slot. A scene launch through a slot without a stop button lets the active clip on that track continue.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "scene_index", "has_stop_button"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "has_stop_button": {"type": "boolean"}}}
+  },
+  {
+    "name": "track_move",
+    "description": "Move a track, group or return to its final zero-based index among siblings of the same list. Use a group ID or root to change parents. Omit the group to stay in the current parent, or the index to append.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "destination_group_id": {"type": "string"}, "destination_index": {"type": "integer", "minimum": 0}}}
+  },
+  {
+    "name": "track_group",
+    "description": "Create a named group around sibling main tracks, preserving their original relative order and track IDs. Use track_move to add returns or move tracks into an existing group.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_ids", "name"],
+      "properties": {"project_id": {"type": "string"}, "name": {"type": "string"},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}}}
+  },
+  {
+    "name": "track_delete",
+    "description": "Delete a track or return. To delete a group, explicitly use group_contents=keep to move its child tracks and returns to the parent first, or group_contents=delete to remove them with the group. Group-level devices and automation are removed in either case.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "group_contents": {"enum": ["keep", "delete"]}}}
+  },
+  {
+    "name": "track_routing_get",
+    "description": "Read the current track input and output, available audio sources and destinations, and available sends. Select a route ID from the returned inputs or outputs to make a routing edit.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}}
+  },
+  {
+    "name": "track_routing_set",
+    "description": "Change one audio input or output using a route_id returned by track_routing_get. Bitwig's native routing checks reject audio feedback paths. Returns current routing and sends.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "direction", "route_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "direction": {"enum": ["input", "output"]}, "route_id": {"type": "string"}}}
+  },
+  {
+    "name": "clips_list",
+    "description": "List the arranger clips or launcher slots of one track. Returns IDs, names, clip kind, loop details and positions. Arranger positions are zero-based quarter-note beats. Launcher offsets and scene indices are zero-based.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "view": {"enum": ["arranger", "launcher"], "default": "arranger"},
+        "offset": {"type": "integer", "minimum": 0, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64}
+      }
+    }
+  },
+  {
+    "name": "clip_get",
+    "description": "Read one clip and its note or audio events. Supply scene_index for a Launcher clip. Note times are clip-local quarter-note beats, MIDI keys are 0–127, and velocities are 0–1.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer", "minimum": 0, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 4096, "default": 256}
+      }
+    }
+  },
+  {
+    "name": "clip_audio_event_get",
+    "description": "Read an audio event's source offset, fades, Gain, Pan, Pitch and Formant expression points, and warp map. Points include IDs, values, Spread and segment shape. Expression beats are event-local. Warp beats belong to the source mapping.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id", "clip_id", "event_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "event_id": {"type": "string"}, "scene_index": {"type": "integer", "minimum": 0},
+        "warp_offset": {"type": "integer", "minimum": 0},
+        "warp_limit": {"type": "integer", "minimum": 1, "maximum": 4096, "default": 256}}}
+  },
+  {
+    "name": "clip_edit_audio_events",
+    "description": "Apply ordered audio event edits to one Arranger or Launcher audio clip in one Undo step. Get event IDs from clip_get and expression point IDs from clip_audio_event_get. Expression beats are event-local, and other edit positions are clip-local. A split or duplicate can give its new event a $ref alias for later operations.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "operations"],
+      "$defs": {
+        "ref": {"type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_-]{0,63}$"},
+        "fade": {"type": "number", "minimum": 0},
+        "pre_fade": {"type": "number", "minimum": 0, "description": "Beats before the original start. Exclusive with fade_in_beats."},
+        "fade_curve": {"type": "number", "minimum": 0, "maximum": 2, "description": "Bitwig's native fade curvature."},
+        "fade_shape": {"enum": ["slope", "s_curve"]},
+        "audio_event_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}},
+        "expression": {"enum": ["gain", "pan", "pitch", "formant"]},
+        "expression_beat": {"type": "number", "minimum": 0, "description": "Quarter-note beats from the event start."},
+        "expression_value": {"type": ["number", "null"], "description": "Gain in dB (null means silence), Pan in percent from -100 to 100, Pitch in semitones from -96 to 96 or Formant in semitones from -24 to 24."},
+        "expression_spread": {"type": "number", "minimum": 0, "maximum": 1, "description": "Randomization width as a fraction of the native expression range."},
+        "expression_interpolation": {"enum": ["hold", "linear"]},
+        "expression_bend": {"type": "number", "minimum": -1, "maximum": 1}
+      },
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "start_beat"],
+            "properties": {"op": {"const": "move"}, "event_id": {"type": "string"}, "start_beat": {"type": "number", "minimum": 0}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "anyOf": [{"required": ["start_beat"]}, {"required": ["end_beat"]}],
+            "properties": {"op": {"const": "trim"}, "event_id": {"type": "string"},
+              "start_beat": {"type": "number"}, "end_beat": {"type": "number"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "beat"],
+            "properties": {"op": {"const": "split"}, "event_id": {"type": "string"},
+              "beat": {"type": "number"}, "ref": {"$ref": "#/$defs/ref"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "description": "Slice one audio event using Bitwig's grid, beat markers, or onsets. Returns the cut beats and resulting event IDs in playback order.",
+            "properties": {"op": {"const": "slice"}, "event_id": {"type": "string"},
+              "mode": {"enum": ["bars", "half", "quarter", "eighth", "sixteenth", "thirty_second",
+                "sixty_fourth", "hundred_twenty_eighth", "beat_markers", "onsets"], "default": "eighth"},
+              "subdivision": {"enum": ["straight", "triplet", "quintuplet", "septuplet"], "default": "straight"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "start_beat"],
+            "properties": {"op": {"const": "duplicate"}, "event_id": {"type": "string"},
+              "start_beat": {"type": "number", "minimum": 0}, "ref": {"$ref": "#/$defs/ref"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "properties": {"op": {"const": "delete"}, "event_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "source_start_seconds"],
+            "description": "Choose the point in the source file heard at the start of the event. Preserves the event's clip-local boundaries and the existing warp map.",
+            "properties": {"op": {"const": "slip"}, "event_id": {"type": "string"},
+              "source_start_seconds": {"type": "number", "minimum": 0}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "description": "Use native Reverse, including expression mirroring. Omit reversed to toggle the current direction.",
+            "properties": {"op": {"const": "reverse"}, "event_id": {"type": "string"}, "reversed": {"type": "boolean"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_ids", "factor"],
+            "description": "Scale event content and lengths. With keep_positions false, also scale distances from the earliest selected start. The resulting ranges must fit inside the clip.",
+            "properties": {"op": {"const": "scale_content"}, "event_ids": {"$ref": "#/$defs/audio_event_ids"},
+              "factor": {"type": "number", "exclusiveMinimum": 0}, "keep_positions": {"type": "boolean", "default": true}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "expression", "beat", "value"],
+            "properties": {"op": {"const": "expression_point_add"}, "event_id": {"type": "string"},
+              "expression": {"$ref": "#/$defs/expression"}, "beat": {"$ref": "#/$defs/expression_beat"},
+              "value": {"$ref": "#/$defs/expression_value"}, "spread": {"$ref": "#/$defs/expression_spread"},
+              "interpolation": {"$ref": "#/$defs/expression_interpolation"}, "bend": {"$ref": "#/$defs/expression_bend"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "expression", "point_id"],
+            "minProperties": 5,
+            "properties": {"op": {"const": "expression_point_update"}, "event_id": {"type": "string"},
+              "expression": {"$ref": "#/$defs/expression"}, "point_id": {"type": "string"},
+              "beat": {"$ref": "#/$defs/expression_beat"}, "value": {"$ref": "#/$defs/expression_value"},
+              "spread": {"$ref": "#/$defs/expression_spread"}, "interpolation": {"$ref": "#/$defs/expression_interpolation"},
+              "bend": {"$ref": "#/$defs/expression_bend"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "expression", "point_id"],
+            "properties": {"op": {"const": "expression_point_delete"}, "event_id": {"type": "string"},
+              "expression": {"$ref": "#/$defs/expression"}, "point_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"], "minProperties": 3,
+            "not": {"required": ["fade_in_beats", "pre_fade_beats"]},
+            "properties": {"op": {"const": "set_properties"}, "event_id": {"type": "string"},
+              "fade_in_beats": {"$ref": "#/$defs/fade"}, "fade_out_beats": {"$ref": "#/$defs/fade"},
+              "pre_fade_beats": {"$ref": "#/$defs/pre_fade"},
+              "fade_in_curve": {"$ref": "#/$defs/fade_curve"}, "fade_out_curve": {"$ref": "#/$defs/fade_curve"},
+              "fade_in_shape": {"$ref": "#/$defs/fade_shape"}, "fade_out_shape": {"$ref": "#/$defs/fade_shape"},
+              "gain_db": {"type": "number", "minimum": -120, "maximum": 24,
+                "description": "Replace the event's gain expression with this constant level."},
+              "mute": {"type": "boolean"}, "warp_mode": {"enum": ["raw", "stretch", "stretch_hd", "repitch", "slice",
+                "cyclic", "elastique_pro", "elastique", "elastique_eco", "elastique_solo"]}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id", "markers"],
+            "description": "Replace the entire warp map. Supply increasing beat and source coordinates, including the anchors to retain.",
+            "properties": {"op": {"const": "set_warp_markers"}, "event_id": {"type": "string"},
+              "markers": {"type": "array", "minItems": 2, "maxItems": 4096,
+                "items": {"type": "object", "additionalProperties": false, "required": ["beat", "source_seconds"],
+                  "properties": {"beat": {"type": "number", "minimum": 0}, "source_seconds": {"type": "number", "minimum": 0}}}}}},
+          {"type": "object", "additionalProperties": false, "required": ["op"], "minProperties": 2,
+            "not": {"required": ["fade_in_beats", "pre_fade_beats"]},
+            "properties": {"op": {"const": "set_clip_fades"}, "fade_in_beats": {"$ref": "#/$defs/fade"},
+              "fade_out_beats": {"$ref": "#/$defs/fade"}, "pre_fade_beats": {"$ref": "#/$defs/pre_fade"},
+              "fade_in_curve": {"$ref": "#/$defs/fade_curve"}, "fade_out_curve": {"$ref": "#/$defs/fade_curve"},
+              "fade_in_shape": {"$ref": "#/$defs/fade_shape"}, "fade_out_shape": {"$ref": "#/$defs/fade_shape"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_ids", "mode"],
+            "description": "Apply Bitwig's Reset Fades, Auto-Fade or Auto-Crossfade to the selected events. Automatic lengths use Bitwig's Fades preference.",
+            "properties": {"op": {"const": "apply_fades"},
+              "event_ids": {"$ref": "#/$defs/audio_event_ids"},
+              "mode": {"enum": ["reset", "auto_fade", "auto_crossfade"]}}}
+        ]}}
+      }
+    }
+  },
+  {
+    "name": "clip_event_operators_get",
+    "description": "Read Chance, Occurrence, Recurrence and Repeats for an audio or note event. Returns configured values and enabled states. Get event_id from clip_get and include scene_index for Launcher.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "event_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "event_id": {"type": "string"}, "scene_index": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_edit_event_operators",
+    "description": "Edit or bypass the native Chance, Occurrence, Recurrence and Repeats operators of events in one clip. Supports Arranger and Launcher audio and notes. Applies all operations in one Undo step.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "operations"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"], "minProperties": 3,
+            "properties": {"op": {"const": "chance"}, "event_id": {"type": "string"},
+              "enabled": {"type": "boolean"}, "probability": {"type": "number", "minimum": 0, "maximum": 1}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"], "minProperties": 3,
+            "properties": {"op": {"const": "occurrence"}, "event_id": {"type": "string"}, "enabled": {"type": "boolean"},
+              "condition": {"enum": ["always", "first", "not_first", "prev", "not_prev", "prev_key", "not_prev_key",
+                "prev_channel", "not_prev_channel", "fill", "not_fill"]}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"], "minProperties": 3,
+            "properties": {"op": {"const": "recurrence"}, "event_id": {"type": "string"}, "enabled": {"type": "boolean"},
+              "steps": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "boolean"},
+                "description": "Whether the event plays on each loop, starting with the first. Bitwig treats one step as neutral and the Bridge returns [true]."}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"], "minProperties": 3,
+            "properties": {"op": {"const": "repeats"}, "event_id": {"type": "string"}, "enabled": {"type": "boolean"},
+              "mode": {"enum": ["off", "count", "division"]},
+              "rate": {"type": "integer", "minimum": 2, "maximum": 128},
+              "curve": {"type": "number", "minimum": -1, "maximum": 1},
+              "fade": {"type": "number", "minimum": 0, "maximum": 1,
+                "description": "Audio-only normalized Repeat Fade control."}},
+            "if": {"required": ["mode"], "properties": {"mode": {"enum": ["count", "division"]}}},
+            "then": {"required": ["rate"]}, "else": {"not": {"required": ["rate"]}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "properties": {"op": {"const": "slice_repeats"}, "event_id": {"type": "string"}}}
+        ]}}
+      }
+    }
+  },
+  {
+    "name": "clip_comp_get",
+    "description": "Read an audio clip's Comping take lanes, source events and composite regions. Positions are clip-local beats, with a separate source position for each take.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}}}
+  },
+  {
+    "name": "clip_comp_edit",
+    "description": "Edit the native Comping take lanes and regions of an Arranger or Launcher audio clip. Operations share one Undo step. Use clip_comp_get for take and region IDs, and scene_index for a Launcher slot.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false,
+      "required": ["project_id", "track_id", "clip_id", "operations"],
+      "$defs": {
+        "source": {"type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+          "properties": {"track_id": {"type": "string"}, "clip_id": {"type": "string"},
+            "scene_index": {"type": "integer", "minimum": 0}}},
+        "name": {"type": "string", "minLength": 1, "maxLength": 256},
+        "beat": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        "gain": {"type": "number", "minimum": 0, "maximum": 2, "description": "Bitwig's native region gain, with 1 as unity."}
+      },
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["op"],
+            "properties": {"op": {"const": "initialize"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op"],
+            "properties": {"op": {"const": "store_composite"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "source"],
+            "properties": {"op": {"const": "copy_take"}, "source": {"$ref": "#/$defs/source"}, "name": {"$ref": "#/$defs/name"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "take_id"], "minProperties": 3,
+            "properties": {"op": {"const": "update_take"}, "take_id": {"type": "string"},
+              "name": {"$ref": "#/$defs/name"}, "start_beat": {"$ref": "#/$defs/beat"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "take_id", "index"],
+            "properties": {"op": {"const": "move_take"}, "take_id": {"type": "string"}, "index": {"type": "integer", "minimum": 0}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "take_id", "length_beats"],
+            "properties": {"op": {"const": "fold_take"}, "take_id": {"type": "string"},
+              "length_beats": {"type": "number", "exclusiveMinimum": 0}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "take_id"],
+            "properties": {"op": {"const": "delete_take"}, "take_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "take_id", "start_beat", "end_beat"],
+            "properties": {"op": {"const": "set_region"}, "take_id": {"type": "string"},
+              "start_beat": {"$ref": "#/$defs/beat"}, "end_beat": {"$ref": "#/$defs/beat"},
+              "offset_beats": {"$ref": "#/$defs/beat"}, "gain": {"$ref": "#/$defs/gain"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "region_id"], "minProperties": 3,
+            "properties": {"op": {"const": "update_region"}, "region_id": {"type": "string"}, "take_id": {"type": "string"},
+              "start_beat": {"$ref": "#/$defs/beat"}, "end_beat": {"$ref": "#/$defs/beat"},
+              "offset_beats": {"$ref": "#/$defs/beat"}, "gain": {"$ref": "#/$defs/gain"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "region_id"],
+            "properties": {"op": {"const": "delete_region"}, "region_id": {"type": "string"}}}
+        ]}}
+      }}
+  },
+  {
+    "name": "clip_normalize_audio_events",
+    "description": "Measure the source peaks of selected audio events in one Arranger or Launcher clip, then apply native Normalize in one Undo step. Replaces each non-silent event's Gain expression with one point. Bitwig may limit the available gain.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "event_ids"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "event_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}}}}
+  },
+  {
+    "name": "clip_apply_fades",
+    "description": "Apply Bitwig's Reset Fades, Auto-Fade or Auto-Crossfade to selected audio clips in one Undo step. Takes clips from one view, with scene_index for Launcher clips. Automatic lengths use the Fades preference.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "clips", "mode"],
+      "properties": {"project_id": {"type": "string"}, "mode": {"enum": ["reset", "auto_fade", "auto_crossfade"]},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256,
+          "items": {"type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+            "properties": {"track_id": {"type": "string"}, "clip_id": {"type": "string"},
+              "scene_index": {"type": "integer", "minimum": 0}}}}}}
+  },
+  {
+    "name": "clip_event_repeats_get",
+    "description": "Read the Repeats operator's mode, rate and curve for an individual audio or note event. Get event_id from clip_get and include scene_index for Launcher.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "event_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "event_id": {"type": "string"}, "scene_index": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_edit_event_repeats",
+    "description": "Set the native Repeats operator or commit its retriggers using Slice at Repeats. Works on note or audio events in one Arranger or Launcher clip. A slice returns the resulting event IDs. All operations are one Undo step.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "operations"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "properties": {"op": {"const": "set"}, "event_id": {"type": "string"},
+              "mode": {"enum": ["off", "count", "division"]},
+              "rate": {"type": "integer", "minimum": 2, "maximum": 128,
+                "description": "Total events including the original hit in count mode, or the denominator of a whole note in division mode."},
+              "curve": {"type": "number", "minimum": -1, "maximum": 1}},
+            "anyOf": [{"required": ["mode"]}, {"required": ["curve"]}],
+            "if": {"required": ["mode"], "properties": {"mode": {"enum": ["count", "division"]}}},
+            "then": {"required": ["rate"]}, "else": {"not": {"required": ["rate"]}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "event_id"],
+            "properties": {"op": {"const": "slice"}, "event_id": {"type": "string"}}}
+        ]}}
+      }
+    }
+  },
+  {
+    "name": "clip_add_notes",
+    "description": "Create one note clip on an instrument or hybrid track. Place it at start_beat in the Arranger or in an existing launcher scene_index. An occupied destination is rejected. Note times are within the clip.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "name", "length_beats", "notes"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "name": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0}, "scene_index": {"type": "integer", "minimum": 0},
+        "length_beats": {"type": "number", "exclusiveMinimum": 0},
+        "notes": {"type": "array", "maxItems": 4096, "items": {
+          "type": "object", "additionalProperties": false, "required": ["key", "start_beat", "length_beats"],
+          "properties": {
+            "key": {"type": "integer", "minimum": 0, "maximum": 127},
+            "channel": {"type": "integer", "minimum": 0, "maximum": 15, "default": 0},
+            "start_beat": {"type": "number", "minimum": 0},
+            "length_beats": {"type": "number", "exclusiveMinimum": 0},
+            "velocity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8},
+            "mute": {"type": "boolean", "default": false}
+          }
+        }}
+      }
+    }
+  },
+  {
+    "name": "clip_edit_notes",
+    "description": "Append, edit or delete individual MIDI notes in one Undo step. Use note IDs from clip_get. Updates can change key, channel, clip-local start, length, attack and release velocity, or mute. Supply scene_index for a Launcher clip. Clip aliases can share the edited note content.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "append": {"type": "array", "maxItems": 4096, "items": {
+          "type": "object", "additionalProperties": false, "required": ["key", "start_beat", "length_beats"],
+          "properties": {
+            "key": {"type": "integer", "minimum": 0, "maximum": 127},
+            "channel": {"type": "integer", "minimum": 0, "maximum": 15, "default": 0},
+            "start_beat": {"type": "number", "minimum": 0},
+            "length_beats": {"type": "number", "exclusiveMinimum": 0},
+            "velocity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8}, "mute": {"type": "boolean"}
+          }
+        }},
+        "updates": {"type": "array", "maxItems": 4096, "items": {
+          "type": "object", "additionalProperties": false, "required": ["note_id"],
+          "properties": {
+            "note_id": {"type": "string"}, "key": {"type": "integer", "minimum": 0, "maximum": 127},
+            "channel": {"type": "integer", "minimum": 0, "maximum": 15}, "start_beat": {"type": "number", "minimum": 0},
+            "length_beats": {"type": "number", "exclusiveMinimum": 0},
+            "velocity": {"type": "number", "minimum": 0, "maximum": 1},
+            "release_velocity": {"type": "number", "minimum": 0, "maximum": 1}, "mute": {"type": "boolean"}
+          }
+        }},
+        "delete_note_ids": {"type": "array", "maxItems": 4096, "uniqueItems": true, "items": {"type": "string"}}
+      }
+    }
+  },
+  {
+    "name": "clip_move",
+    "description": "Move an existing Arranger note or audio clip to an absolute beat on its track or a compatible destination track. Refuses an occupied destination. Returns the moved clip on its new track.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "start_beat"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "destination_track_id": {"type": "string"}, "start_beat": {"type": "number", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_trim",
+    "description": "Shorten an Arranger note or audio clip with Bitwig's native edge edits. Supply the new absolute start beat, exclusive end beat or both. The remaining audio or notes keep their playback alignment.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0}, "end_beat": {"type": "number", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_split",
+    "description": "Split one Arranger note or audio clip at an absolute beat inside it. Returns the left and right clips with their own IDs and playback offsets.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id", "at_beat"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "at_beat": {"type": "number", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_slice_in_place",
+    "description": "Use Bitwig's native Slice In Place on selected Arranger clips. Choose a musical grid for notes or audio, or use beat_markers or onsets for audio. Returns the clips within each source range, with the whole edit in one Undo step.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "clips"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+          "properties": {"track_id": {"type": "string"}, "clip_id": {"type": "string"}}
+        }},
+        "mode": {"enum": ["bars", "half", "quarter", "eighth", "sixteenth", "thirty_second",
+          "sixty_fourth", "hundred_twenty_eighth", "beat_markers", "onsets"], "default": "eighth"},
+        "subdivision": {"enum": ["straight", "triplet", "quintuplet", "septuplet"], "default": "straight"}
+      }
+    }
+  },
+  {
+    "name": "clip_slice_to_instrument",
+    "description": "Slice selected Arranger or Launcher clips to a new Drum Machine or Multisample track and create native trigger clips. Slice raw audio or bounce before slicing, including note clips. Keeps source clips intact. Use one view per call and include the zero-based scene_index in every Launcher locator.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "clips", "target"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+          "properties": {
+            "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+            "scene_index": {"type": "integer", "minimum": 0}
+          }
+        }, "oneOf": [
+          {"items": {"not": {"required": ["scene_index"]}}},
+          {"items": {"required": ["scene_index"]}}
+        ]},
+        "target": {"enum": ["drum_machine", "multisample"]},
+        "source_mode": {"enum": ["raw", "bounce"], "default": "raw"},
+        "mode": {"enum": ["beat_markers", "onsets", "audio_events", "bars", "half", "quarter", "eighth",
+          "sixteenth", "thirty_second"], "default": "eighth"},
+        "max_slices": {"type": "integer", "minimum": 1, "maximum": 128, "default": 128},
+        "bounce_point": {"enum": ["pre_fx", "pre_fader", "post_fader"], "default": "pre_fx"}
+      },
+      "if": {"required": ["bounce_point"]},
+      "then": {"required": ["source_mode"], "properties": {"source_mode": {"const": "bounce"}}}
+    }
+  },
+  {
+    "name": "clip_slice_to_sliced_sampler",
+    "description": "Run Bitwig's native quick Slice to sliced Sampler on one Arranger or Launcher note or audio clip. Renders it into a sliced sample and creates a new instrument track with Sampler. Keeps the source clip. Returns the new track and device. Supply scene_index for Launcher clips. Requires an active audio engine.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_bounce",
+    "description": "Render selected note or audio clips to new audio tracks with Bitwig's native Bounce. Creates one destination per source track and keeps the originals. Use clips from one view per call, with scene_index in every Launcher locator. Returns the new tracks and bounced clips with their source IDs. Requires an active audio engine.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "clips"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+          "properties": {
+            "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+            "scene_index": {"type": "integer", "minimum": 0}
+          }
+        }, "oneOf": [
+          {"items": {"not": {"required": ["scene_index"]}}},
+          {"items": {"required": ["scene_index"]}}
+        ]},
+        "bounce_point": {"enum": ["pre_fx", "pre_fader", "post_fader"], "default": "pre_fx"}
+      }
+    }
+  },
+  {
+    "name": "clip_bounce_in_place",
+    "description": "Render selected note or audio clips with Bitwig's native Bounce In Place. Choose clips from one view per call. For Launcher clips include the zero-based scene_index in every locator. Replaces each source at the same Arranger position or Launcher slot in one Undo step and returns the replacements with their source IDs. Requires an active audio engine.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "clips"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+          "properties": {
+            "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+            "scene_index": {"type": "integer", "minimum": 0}
+          }
+        }, "oneOf": [
+          {"items": {"not": {"required": ["scene_index"]}}},
+          {"items": {"required": ["scene_index"]}}
+        ]},
+        "bounce_point": {"enum": ["pre_fx", "pre_fader", "post_fader"], "default": "pre_fx"}
+      }
+    }
+  },
+  {
+    "name": "clip_consolidate",
+    "description": "Consolidate explicit Arranger clips into one editable clip per affected track using Bitwig's native Consolidate behavior. Keeps the range and intervening gaps, and refuses to include unselected clips. Returns the replacement clips and their source IDs in one undoable edit.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "clips"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+          "properties": {"track_id": {"type": "string"}, "clip_id": {"type": "string"}}
+        }}
+      }
+    }
+  },
+  {
+    "name": "clip_duplicate",
+    "description": "Duplicate a note or audio clip into an empty destination in the same view. For Arranger supply start_beat. For Launcher supply source scene_index and destination_scene_index. Optionally use a compatible destination_track_id. Returns the new clip and its ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "oneOf": [{"required": ["start_beat"]}, {"required": ["scene_index", "destination_scene_index"]}],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "destination_track_id": {"type": "string"},
+        "start_beat": {"type": "number", "minimum": 0},
+        "scene_index": {"type": "integer", "minimum": 0}, "destination_scene_index": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "clip_delete",
+    "description": "Delete one note or audio clip by ID in one Undo step. Supply scene_index for a Launcher clip.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}}
+    }
+  },
+  {
+    "name": "clip_update",
+    "description": "Edit the name, color, mute, play start or loop settings of an existing Arranger or Launcher clip. Play start and loop start use clip-local quarter-note beats. Include scene_index for a Launcher clip.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "name": {"type": "string"},
+        "mute": {"type": "boolean"}, "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "play_start_beat": {"type": "number"}, "loop_enabled": {"type": "boolean"},
+        "loop_start_beat": {"type": "number"}, "loop_length_beats": {"type": "number", "minimum": 0.0010416666666666667}
+      }
+    }
+  },
+  {
+    "name": "clip_import_audio",
+    "description": "Import an existing local WAV as a raw audio clip on an audio or hybrid track. Choose exactly one of start_beat and scene_index. A destination with an existing clip is rejected.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "path"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "name": {"type": "string"},
+        "path": {"type": "string", "description": "Absolute local WAV path."},
+        "start_beat": {"type": "number", "minimum": 0}, "scene_index": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "scene_add",
+    "description": "Append one named Launcher scene. Use its returned scene_index when creating clips.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "name"],
+      "properties": {"project_id": {"type": "string"}, "name": {"type": "string"},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}}
+    }
+  },
+  {
+    "name": "scene_list",
+    "description": "List Launcher scenes in order, with session-scoped IDs, zero-based indices, names and colors.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"project_id": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 500}}
+    }
+  },
+  {
+    "name": "scene_move",
+    "description": "Move an entire Launcher scene, with clip slots and automation, to its zero-based final destination_index.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "destination_index"],
+      "oneOf": [{"required": ["scene_id"]}, {"required": ["scene_index"]}],
+      "properties": {"project_id": {"type": "string"}, "scene_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "destination_index": {"type": "integer", "minimum": 0}}
+    }
+  },
+  {
+    "name": "scene_update",
+    "description": "Rename or recolor a Launcher scene. Return its updated name and Bitwig palette color.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "oneOf": [{"required": ["scene_id"]}, {"required": ["scene_index"]}],
+      "anyOf": [{"required": ["name"]}, {"required": ["color"]}],
+      "properties": {"project_id": {"type": "string"}, "scene_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "name": {"type": "string"},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}}
+    }
+  },
+  {
+    "name": "scene_duplicate",
+    "description": "Create a native copy of an entire Launcher scene, including its slots and automation. Insert directly after the source or at the supplied zero-based final destination_index. The current scene count appends.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "oneOf": [{"required": ["scene_id"]}, {"required": ["scene_index"]}],
+      "properties": {"project_id": {"type": "string"}, "scene_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "destination_index": {"type": "integer", "minimum": 0}}
+    }
+  },
+  {
+    "name": "scene_delete",
+    "description": "Delete a Launcher scene with its slots and scene-associated automation across the project. Return the removed scene and the remaining scene count.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "oneOf": [{"required": ["scene_id"]}, {"required": ["scene_index"]}],
+      "properties": {"project_id": {"type": "string"}, "scene_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}}
+    }
+  },
+  {
+    "name": "scene_launch",
+    "description": "Trigger the regular Bitwig Launcher scene action with the project's launch settings and quantization. Returns confirmation of the launch request.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "oneOf": [{"required": ["scene_id"]}, {"required": ["scene_index"]}],
+      "properties": {"project_id": {"type": "string"}, "scene_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}}
+    }
+  },
+  {
+    "name": "device_catalog",
+    "description": "Search the stock Bitwig device catalog by an optional case-insensitive name substring. Lists matching names and device UUIDs.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64}}
+    }
+  },
+  {
+    "name": "device_chain_list",
+    "description": "List the ordered device tree of a track, including empty nested chains. Use each chain's id for inserts, preset loads or moves and each device's id for parameter tools.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "device_chain_add",
+    "description": "Append an empty layer to a native parallel device container, such as Instrument Layer or FX Layer. Returns the new chain ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "device_id": {"type": "string"}, "name": {"type": "string"}}
+    }
+  },
+  {
+    "name": "device_move",
+    "description": "Move a device in its current chain or into another chain on the same track, preserving the native device. Index is the zero-based final position.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id", "index"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "destination_chain_id": {"type": "string"}, "index": {"type": "integer", "minimum": 0}}
+    }
+  },
+  {
+    "name": "plugin_catalog",
+    "description": "Search Bitwig's scanned CLAP and VST3 plug-ins by name or plug-in ID. Returns the exact format and plug-in ID for device_add_plugin.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false,
+      "properties": {"query": {"type": "string"}, "format": {"enum": ["clap", "vst3"]},
+        "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 256}}}
+  },
+  {
+    "name": "device_add_plugin",
+    "description": "Insert a scanned CLAP or VST3 plug-in by the format and plug-in ID returned by plugin_catalog. Specify a nested chain ID and index when needed. The result confirms insertion and reports the current load_state. Poll device_parameters for load completion.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "format", "plugin_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "format": {"enum": ["clap", "vst3"]},
+        "plugin_id": {"type": "string"}, "chain_id": {"type": "string"}, "index": {"type": "integer", "minimum": 0}}}
+  },
+  {
+    "name": "plugin_routing_get",
+    "description": "Read a hosted CLAP or VST3 plug-in's load state, advertised output buses, assigned output chains, and eligible external sidechain sources. A null sidechain means the plug-in exposes no sidechain input in its current state.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id", "device_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"}}}
+  },
+  {
+    "name": "plugin_routing_edit",
+    "description": "Apply native plug-in output chain and sidechain changes in one Undo step. Get bus, chain and route IDs from plugin_routing_get. Use route_id none to clear a sidechain. Removing a chain also removes its devices.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false,
+      "required": ["project_id", "track_id", "device_id", "operations"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["op", "route_id"],
+            "properties": {"op": {"const": "set_sidechain"}, "route_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "bus_id"],
+            "properties": {"op": {"const": "add_output"}, "bus_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op"],
+            "properties": {"op": {"const": "add_missing_outputs"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "chain_id", "bus_id"],
+            "properties": {"op": {"const": "set_output"}, "chain_id": {"type": "string"}, "bus_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "chain_id"],
+            "properties": {"op": {"const": "remove_output"}, "chain_id": {"type": "string"}}}
+        ]}}}}
+  },
+  {
+    "name": "native_sidechain_get",
+    "description": "Read sidechain inputs and eligible sources for a Bitwig-native device or modulator. For Audio Sidechain, also returns detector low_cut_hz, high_cut_hz, rise_ms, fall_ms, and peak/rms mode. Pass its modulator_id and host device_id, or omit device_id for a track modulator.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id"],
+      "anyOf": [{"required": ["device_id"]}, {"required": ["modulator_id"]}],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "device_id": {"type": "string"}, "modulator_id": {"type": "string"}}}
+  },
+  {
+    "name": "native_sidechain_set",
+    "description": "Set a native sidechain source, Audio Sidechain detector settings, or both in one Undo step. Use a route_id from native_sidechain_get, or none for the default input. For detector settings pass the Audio Sidechain modulator_id. Omitted detector fields retain their value.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false,
+      "required": ["project_id", "track_id"],
+      "allOf": [
+        {"anyOf": [{"required": ["device_id"]}, {"required": ["modulator_id"]}]},
+        {"anyOf": [{"required": ["route_id"]}, {"required": ["modulator_id", "detector"]}]}
+      ],
+      "dependentRequired": {"detector": ["modulator_id"], "input_id": ["route_id"]},
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "device_id": {"type": "string"}, "modulator_id": {"type": "string"},
+        "input_id": {"type": "string"}, "route_id": {"type": "string"},
+        "detector": {"type": "object", "additionalProperties": false, "minProperties": 1,
+          "properties": {"low_cut_hz": {"type": "number", "exclusiveMinimum": 0},
+            "high_cut_hz": {"type": "number", "exclusiveMinimum": 0},
+            "rise_ms": {"type": "number", "minimum": 0}, "fall_ms": {"type": "number", "minimum": 0},
+            "mode": {"enum": ["peak", "rms"]}}}}}
+  },
+  {
+    "name": "device_add_native",
+    "description": "Insert a Bitwig-native device in the track's root chain or the given nested chain. Omit index to append. Supply its exact catalog device_name or device_uuid.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "device_uuid": {"type": "string", "format": "uuid"}, "device_name": {"type": "string"}, "name": {"type": "string"},
+        "chain_id": {"type": "string"}, "index": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  {
+    "name": "grid_module_catalog",
+    "description": "Search installed stock Grid module types by name. Use module_uuid to add a module with grid_edit or grid_create.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64}}
+    }
+  },
+  {
+    "name": "grid_get",
+    "description": "Read the live Grid patch on a device, including modules, positions, signal ports, cables, editable parameters and modulation mappings. Use device_chain_list to locate Grid devices.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id", "device_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "grid_create",
+    "description": "Create Poly Grid, FX Grid or Note Grid on a track or nested device chain. Starts with Bitwig's factory patch unless empty is true. Optional operations use the same format as grid_edit and run with device creation in one Undo step.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_type"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "device_type": {"enum": ["poly", "fx", "note"]}, "chain_id": {"type": "string"},
+        "index": {"type": "integer", "minimum": 0}, "name": {"type": "string"}, "empty": {"type": "boolean", "default": false},
+        "operations": {"type": "array", "maxItems": 128, "items": {"type": "object", "required": ["op"]},
+          "description": "See grid_edit for the operation schema. Omit to keep the factory patch."}}
+    }
+  },
+  {
+    "name": "grid_edit",
+    "description": "Apply an ordered set of Grid operations in one Undo step. Refer to existing modules by their grid_get IDs and to new modules by their $ref aliases. The response contains the updated graph and an alias-to-ID map. Uses native grid coordinates and input/output port IDs. On Polymer, Filter+ and Sweep, switch slot modules with device_slot_set; grid_edit rejects removing their built-in modules.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id", "operations"],
+      "$defs": {
+        "coordinate": {"type": "integer", "minimum": -32000, "maximum": 32000},
+        "endpoint": {"type": "object", "additionalProperties": false, "required": ["module_id", "port_id"],
+          "properties": {"module_id": {"type": "string"}, "port_id": {"type": "string"}}}
+      },
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["op", "ref", "module_uuid", "x", "y"],
+            "properties": {"op": {"const": "add_module"}, "ref": {"type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_-]{0,63}$"},
+              "module_uuid": {"type": "string", "format": "uuid"},
+              "x": {"$ref": "#/$defs/coordinate"}, "y": {"$ref": "#/$defs/coordinate"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "module_id", "x", "y"],
+            "properties": {"op": {"const": "move_module"}, "module_id": {"type": "string"},
+              "x": {"$ref": "#/$defs/coordinate"}, "y": {"$ref": "#/$defs/coordinate"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "module_id"],
+            "description": "Use native Grid removal, which can reconnect compatible neighbors. The built-in modules of Polymer, Filter+ and Sweep cannot be removed.",
+            "properties": {"op": {"const": "remove_module"}, "module_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "from", "to"],
+            "properties": {"op": {"const": "connect"}, "from": {"$ref": "#/$defs/endpoint"},
+              "to": {"$ref": "#/$defs/endpoint"}, "replace": {"type": "boolean", "default": false}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "to"],
+            "properties": {"op": {"const": "disconnect"}, "to": {"$ref": "#/$defs/endpoint"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "module_id", "path"],
+            "description": "Replace a Grid Sampler's resource with one audio file.",
+            "properties": {"op": {"const": "set_sample"}, "module_id": {"type": "string"},
+              "path": {"type": "string", "description": "Absolute path to a local audio file."}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "module_id"],
+            "description": "Remove the assignment from a Grid Sampler.",
+            "properties": {"op": {"const": "clear_sample"}, "module_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "source_module_id", "parameter_id", "depth"],
+            "oneOf": [{"required": ["target_module_id"]}, {"required": ["target_device_id"]}],
+            "description": "Create a native mapping or change its depth. Get module parameters and outputs from grid_get, or get native device parameters from device_parameters.",
+            "properties": {"op": {"const": "set_modulation"}, "source_module_id": {"type": "string"},
+              "output_id": {"type": "string"}, "target_module_id": {"type": "string"},
+              "target_device_id": {"type": "string"}, "parameter_id": {"type": "string"},
+              "depth": {"type": "number", "minimum": -1, "maximum": 1}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "route_id"],
+            "properties": {"op": {"const": "delete_modulation"}, "route_id": {"type": "string"}}},
+          {"type": "object", "additionalProperties": false, "required": ["op", "module_id", "parameter_id", "value"],
+            "properties": {"op": {"const": "set_parameter"}, "module_id": {"type": "string"},
+              "parameter_id": {"type": "string"}, "value": {"type": ["number", "boolean"],
+                "description": "Use a normalized number from 0 to 1, a Boolean, or a zero-based choice index as reported by grid_get."}}}
+        ]}}
+      }
+    }
+  },
+  {
+    "name": "device_save_preset",
+    "description": "Capture a device and its nested chains with Bitwig's native Save Preset writer. Writes a new .bwpreset file, with optional preset metadata and embedded external or packaged media. Reads the resulting file back before returning. Existing files are protected.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id", "path"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "path": {"type": "string", "description": "Absolute path to a new .bwpreset file in an existing folder. Bitwig uses the filename stem as the preset name."},
+        "creator": {"type": "string"}, "category": {"type": "string"},
+        "tags": {"type": "string", "description": "Space-separated tags in Bitwig's native tag format."},
+        "description": {"type": "string"}, "embed_external": {"type": "boolean", "default": false},
+        "embed_packaged": {"type": "boolean", "default": false}}}
+  },
+  {
+    "name": "device_slots_get",
+    "description": "Read the swappable module slots of a Polymer, Filter+ or Sweep device. Polymer has oscillator, filter, amp_envelope and filter_envelope; Filter+ has filter and shaper; Sweep has filter_a, filter_b and shaper. Each slot lists its current module and the modules its slot menu offers, grouped by the menu's categories.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id", "device_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "device_slot_set",
+    "description": "Switch the module in one slot of a Polymer, Filter+ or Sweep device through the device's own slot replacement, as its slot menu does. Bitwig keeps the slot's position and compatible cables and records its own Undo step. Use a module_uuid listed for that slot by device_slots_get. The response contains the updated slots; the replaced module gets a new module ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id", "slot", "module_uuid"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "slot": {"enum": ["oscillator", "filter", "amp_envelope", "filter_envelope", "filter_a", "filter_b", "shaper"]},
+        "module_uuid": {"type": "string", "format": "uuid"}
+      }
+    }
+  },
+  {
+    "name": "device_load_preset",
+    "description": "Load a local Bitwig .bwpreset at the end of the track's root chain or the specified nested chain. Returns the inserted devices.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "path"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "path": {"type": "string", "description": "Absolute path to an existing .bwpreset file."}, "chain_id": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "device_parameters",
+    "description": "List direct parameters on a Bitwig-native device or a hosted CLAP or VST3 plug-in in any chain on the track. Hosted devices report load_state. Continuous values are normalized to 0–1.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id", "device_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "device_update",
+    "description": "Change the name, activation or enabled state of a device in any chain on the track.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "name": {"type": "string"}, "active": {"type": "boolean"}, "enabled": {"type": "boolean"}}
+    }
+  },
+  {
+    "name": "device_parameter_get",
+    "description": "Read one parameter from a Bitwig-native device or a hosted CLAP or VST3 plug-in. Use device_parameters for IDs and types. Use normalized 0–1 for hosted plug-ins. Native controls may also accept compatible units.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["track_id", "device_id", "parameter_id", "kind"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
+        "unit": {"type": "string", "default": "normalized"}
+      }
+    }
+  },
+  {
+    "name": "device_parameter_set",
+    "description": "Set a parameter on a Bitwig-native device or a loaded CLAP or VST3 plug-in in any chain on the track. Hosted plug-ins accept kind double and normalized values from 0–1. For native devices also use Boolean or enum values as reported by device_parameters.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project_id", "track_id", "device_id", "parameter_id", "kind", "value"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
+        "unit": {"type": "string", "default": "normalized"},
+        "value": {"type": ["number", "boolean"]}
+      }
+    }
+  },
+  {
+    "name": "modulator_catalog",
+    "description": "Search the available stock Bitwig modulators by name, including LFO. Returns names and modulator UUIDs.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 256}}
+    }
+  },
+  {
+    "name": "modulator_list",
+    "description": "List native modulators, their output IDs and current parameter mappings on a device. Omit device_id for the track's modulator grid.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "modulator_add",
+    "description": "Insert any catalog modulator by exact name or UUID in the first free slot. Returns modulator and output IDs. Omit device_id to use the track's modulator grid.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id"],
+      "oneOf": [{"required": ["modulator_name"]}, {"required": ["modulator_uuid"]}],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "modulator_name": {"type": "string"}, "modulator_uuid": {"type": "string", "format": "uuid"}}
+    }
+  },
+  {
+    "name": "modulation_set",
+    "description": "Create or update a direct mapping from a modulator output to a continuous device or mixer parameter within its native scope. device_id selects the source host and defaults to the track grid. Choose output_id for multi-output modulators. For device parameters, target_device_id defaults to the source device.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "modulator_id", "depth"],
+      "oneOf": [{"required": ["parameter_id"]}, {"required": ["mixer_parameter"]}],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "modulator_id": {"type": "string"}, "output_id": {"type": "string"}, "target_device_id": {"type": "string"},
+        "parameter_id": {"type": "string"}, "mixer_parameter": {"enum": ["volume", "pan", "send"]},
+        "send_index": {"type": "integer", "minimum": 0},
+        "depth": {"type": "number", "minimum": -1, "maximum": 1, "description": "Signed fraction of the target's native value range."}}
+    }
+  },
+  {
+    "name": "modulation_delete",
+    "description": "Remove a native parameter mapping by route_id from modulator_list. Omit device_id for the track's modulator grid.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "route_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "route_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "automation_list",
+    "description": "List a track's native automation lanes, their mode (absolute, additive, or multiplicative), target parameter, free Arranger point counts, and automation clips in both views.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "automation_create_relative_route",
+    "description": "Prepare an additive or multiplicative clip automation lane for a continuous mixer or native-device parameter. Reuse a matching route when present. Pass the returned lane_id to automation_set_point. Multiplicative setup transfers the base value and any absolute track and clip curves to a Macro and returns its base_lane_id.",
+    "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "mode"],
+      "oneOf": [{"required": ["mixer_parameter"]}, {"required": ["device_id", "parameter_id", "kind"]}],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "mode": {"enum": ["additive", "multiplicative"]},
+        "mixer_parameter": {"enum": ["volume", "pan", "send"]},
+        "send_index": {"type": "integer", "minimum": 0, "description": "Required when mixer_parameter is send."},
+        "device_id": {"type": "string"}, "parameter_id": {"type": "string"}, "kind": {"const": "double"}
+      }
+    }
+  },
+  {
+    "name": "automation_get_points",
+    "description": "Read one automation curve. Supply automation_clip_id, or source clip_id (with scene_index in Launcher), for clip-local points. With only lane_id, read free track automation in Arranger beats. Use automation_list to find relative lanes.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id", "lane_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "lane_id": {"type": "string"},
+        "automation_clip_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "mode": {"enum": ["absolute", "additive", "multiplicative"], "description": "Optional check that the selected lane has this mode."},
+        "offset": {"type": "integer", "minimum": 0, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}
+      }
+    }
+  },
+  {
+    "name": "automation_set_point",
+    "description": "Set a point or update the point at the same beat. Choose lane_id, mixer_parameter, or device_id/parameter_id/kind. For relative automation target a clip and use an existing routed lane or prepare one with automation_create_relative_route. Use automation_clip_id for an existing automation clip or source clip_id (with scene_index in Launcher) to create or edit clip automation.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "beat"],
+      "oneOf": [
+        {"required": ["lane_id"]},
+        {"required": ["mixer_parameter"]},
+        {"required": ["device_id", "parameter_id", "kind"]}
+      ],
+      "allOf": [{"oneOf": [{"required": ["value"]}, {"required": ["relative_value"]}]}],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "lane_id": {"type": "string"},
+        "automation_clip_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0},
+        "mode": {"enum": ["absolute", "additive", "multiplicative"], "description": "Checks a lane_id or selects a matching existing route for a mixer or device parameter."},
+        "mixer_parameter": {"enum": ["volume", "pan", "mute", "send"]},
+        "send_index": {"type": "integer", "minimum": 0, "description": "Required for mixer_parameter send. Get indices from track_get."},
+        "device_id": {"type": "string"}, "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
+        "beat": {"type": "number"},
+        "value": {"type": "number", "minimum": 0, "maximum": 1, "description": "Normalized value of the selected lane or parameter. Absolute writes by parameter follow its base Macro when present and return the Macro's normalized value. For additive automation 0.5 is neutral."},
+        "relative_value": {"type": "number", "minimum": -0.5, "maximum": 1, "description": "Use instead of value. Signed additive offset from -0.5 to +0.5, or multiplicative factor from 0 to 1."},
+        "interpolation": {"enum": ["linear", "hold"], "description": "Optional for continuous points. Omit to preserve the existing interpolation."},
+        "curve": {"type": "number", "minimum": -1, "maximum": 1, "description": "Optional outgoing curvature for continuous points. Omit to preserve the existing curvature."}
+      }
+    }
+  },
+  {
+    "name": "automation_move_point",
+    "description": "Move one point by ID from automation_get_points and keep its value and curve shape. Use the same lane and clip selector. The new beat is clip-local or Arranger-global. An occupied destination is rejected.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "lane_id", "point_id", "beat"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "lane_id": {"type": "string"},
+        "automation_clip_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "point_id": {"type": "string"}, "beat": {"type": "number"},
+        "mode": {"enum": ["absolute", "additive", "multiplicative"], "description": "Optional check that the selected lane has this mode."}
+      }
+    }
+  },
+  {
+    "name": "automation_delete_point",
+    "description": "Delete one point by ID from automation_get_points. Use the same lane and clip selector. If the clip would be empty, Bitwig can add a default point. Read the curve again to see the result.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "lane_id", "point_id"],
+      "properties": {
+        "project_id": {"type": "string"}, "track_id": {"type": "string"}, "lane_id": {"type": "string"},
+        "automation_clip_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "scene_index": {"type": "integer", "minimum": 0}, "point_id": {"type": "string"},
+        "mode": {"enum": ["absolute", "additive", "multiplicative"], "description": "Optional check that the selected lane has this mode."}
+      }
+    }
+  },
+  {
+    "name": "cue_add",
+    "description": "Add an Arranger cue marker at a zero-based quarter-note beat, with optional color and comment.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "name", "beat"],
+      "properties": {
+        "project_id": {"type": "string"}, "name": {"type": "string"}, "beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "comment": {"type": "string", "maxLength": 4096},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+      }
+    }
+  },
+  {
+    "name": "cue_update",
+    "description": "Edit an Arranger cue marker's name, beat, color or Inspector comment by session ID. Find IDs in project_get or arrangement_list_sections. An empty comment clears it.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "cue_id"],
+      "anyOf": [{"required": ["name"]}, {"required": ["beat"]}, {"required": ["color"]}, {"required": ["comment"]}],
+      "properties": {"project_id": {"type": "string"}, "cue_id": {"type": "string"},
+        "name": {"type": "string"}, "beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "comment": {"type": "string", "maxLength": 4096},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}}
+    }
+  },
+  {
+    "name": "cue_delete",
+    "description": "Delete one Arranger cue marker by session ID. Arranger clips and automation stay in place.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "cue_id"],
+      "properties": {"project_id": {"type": "string"}, "cue_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "cue_transport",
+    "description": "Navigate by Arranger cue ID or choose next or previous relative to the current playhead. Jump follows Bitwig's immediate cue navigation and preserves whether the transport is playing. Launch starts from the cue while stopped and uses project launch quantization during playback. Check transport_get for pending_jump_beat and the actual playhead.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "action"],
+      "oneOf": [{"required": ["cue_id"]}, {"required": ["direction"]}],
+      "properties": {"project_id": {"type": "string"}, "action": {"enum": ["jump", "launch"]},
+        "cue_id": {"type": "string"}, "direction": {"enum": ["next", "previous"]}}
+    }
+  },
+  {
+    "name": "arrangement_meter_list",
+    "description": "List Arranger time signature changes by beat with their session IDs, numerator groups, denominator and ticks. Includes the project base meter. Pass at_beat to read the native effective signature at a position.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"project_id": {"type": "string"}, "at_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 500}}
+    }
+  },
+  {
+    "name": "arrangement_tempo_list",
+    "description": "Read native Arranger tempo automation points in BPM and discover existing tempo automation clips. Pass an automation_clip_id to read its clip-local points. Pass at_beat to read the mapped Arranger BPM and elapsed seconds at that global beat.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"project_id": {"type": "string"}, "automation_clip_id": {"type": "string"},
+        "at_beat": {"type": "number", "minimum": 0, "maximum": 1000000}, "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 500}}
+    }
+  },
+  {
+    "name": "arrangement_tempo_edit",
+    "description": "Set, move or delete native tempo points and create or delete Arranger tempo clips. Point beats are global or local to the selected clip. New points default to Hold. An initial global point after beat zero also anchors the original tempo at zero.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "action"],
+      "properties": {"project_id": {"type": "string"}, "action": {"enum": ["set", "move", "delete", "create_clip", "delete_clip"]},
+        "automation_clip_id": {"type": "string"}, "point_id": {"type": "string"},
+        "beat": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "length_beats": {"type": "number", "minimum": 0.0010416666666666667, "maximum": 1000000},
+        "bpm": {"type": "number", "minimum": 20, "maximum": 666},
+        "interpolation": {"enum": ["hold", "linear"]}, "curve": {"const": 0, "description": "Optional reset to a straight tempo ramp."}},
+      "allOf": [
+        {"if": {"properties": {"action": {"const": "set"}}}, "then": {"required": ["beat", "bpm"], "not": {"required": ["point_id"]}}},
+        {"if": {"properties": {"action": {"const": "move"}}}, "then": {"required": ["point_id", "beat"],
+          "not": {"anyOf": [{"required": ["bpm"]}, {"required": ["interpolation"]}, {"required": ["curve"]}]}}},
+        {"if": {"properties": {"action": {"const": "delete"}}}, "then": {"required": ["point_id"],
+          "not": {"anyOf": [{"required": ["beat"]}, {"required": ["bpm"]}, {"required": ["interpolation"]}, {"required": ["curve"]}]}}},
+        {"if": {"properties": {"action": {"const": "create_clip"}}}, "then": {"required": ["start_beat", "length_beats"],
+          "not": {"anyOf": [{"required": ["automation_clip_id"]}, {"required": ["point_id"]}, {"required": ["beat"]},
+            {"required": ["bpm"]}, {"required": ["interpolation"]}, {"required": ["curve"]}]}}},
+        {"if": {"properties": {"action": {"const": "delete_clip"}}}, "then": {"required": ["automation_clip_id"],
+          "not": {"anyOf": [{"required": ["point_id"]}, {"required": ["beat"]}, {"required": ["bpm"]},
+            {"required": ["interpolation"]}, {"required": ["curve"]}]}}},
+        {"if": {"properties": {"action": {"enum": ["set", "move", "delete", "delete_clip"]}}}, "then": {
+          "not": {"anyOf": [{"required": ["start_beat"]}, {"required": ["length_beats"]}]}}},
+        {"if": {"not": {"required": ["automation_clip_id"]}}, "then": {"properties": {"beat": {"minimum": 0}}}}
+      ]
+    }
+  },
+  {
+    "name": "arrangement_tempo_from_audio",
+    "description": "Apply beat-marker maps from stretched Arranger audio to master Tempo automation in one Undo step. Use track_id and clip_id for one clip, start_beat and end_beat with track_id or ordered track_ids for a time selection, or an ordered clips array of track_id and clip_id pairs for an explicit selection across tracks. On overlapping beats the first listed source with stretched audio supplies the tempo. Explicit selections can interpolate across gaps between the chosen clips. Use arrangement_tempo_list to inspect the result.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
+        "track_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true,
+          "items": {"type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+            "properties": {"track_id": {"type": "string"}, "clip_id": {"type": "string"}}}},
+        "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000}},
+      "oneOf": [
+        {"required": ["track_id", "clip_id"], "not": {"anyOf": [{"required": ["clips"]}, {"required": ["track_ids"]}, {"required": ["start_beat"]}, {"required": ["end_beat"]}]}},
+        {"required": ["track_id", "start_beat", "end_beat"], "not": {"anyOf": [{"required": ["clips"]}, {"required": ["track_ids"]}, {"required": ["clip_id"]}]}},
+        {"required": ["track_ids", "start_beat", "end_beat"], "not": {"anyOf": [{"required": ["clips"]}, {"required": ["track_id"]}, {"required": ["clip_id"]}]}},
+        {"required": ["clips"], "not": {"anyOf": [{"required": ["track_id"]}, {"required": ["track_ids"]}, {"required": ["clip_id"]}, {"required": ["start_beat"]}, {"required": ["end_beat"]}]}}
+      ]
+    }
+  },
+  {
+    "name": "arrangement_tempo_detect_from_audio",
+    "description": "Analyze selected Arranger clips when played audio events lack usable beat markers. Checks Bitwig's detected transients for abrupt and gradual tempo changes within each source. Writes supported gradual changes as linear ramps in the combined master Tempo map. Existing beat-marker maps are reused. The first listed clip takes precedence on overlapping beats. Detection preserves the event's sample end where possible, which can adjust its length in beats. One Undo step.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "clips"],
+      "properties": {"project_id": {"type": "string"},
+        "clips": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true,
+          "items": {"type": "object", "additionalProperties": false, "required": ["track_id", "clip_id"],
+            "properties": {"track_id": {"type": "string"}, "clip_id": {"type": "string"}}}},
+        "min_bpm": {"type": "number", "minimum": 20, "maximum": 666, "default": 80},
+        "max_bpm": {"type": "number", "minimum": 20, "maximum": 666, "default": 160}}
+    }
+  },
+  {
+    "name": "arrangement_meter_edit",
+    "description": "Add, move, edit or remove an Arranger time signature change in one Undo step. Set_base edits the project's default meter. Use numerator_groups [4] for a plain numerator or [3,2,3] for an additive meter. Omitted meter fields keep the existing value or inherit the effective signature when adding a change.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "action"],
+      "properties": {"project_id": {"type": "string"}, "action": {"enum": ["add", "update", "delete", "set_base"]},
+        "signature_id": {"type": "string"}, "beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "numerator_groups": {"type": "array", "minItems": 1, "maxItems": 4,
+          "items": {"type": "integer", "minimum": 1, "maximum": 63}},
+        "denominator": {"enum": [2, 4, 8, 16]}, "ticks": {"enum": [8, 12, 16, 24, 32, 48]}},
+      "allOf": [
+        {"if": {"properties": {"action": {"const": "add"}}}, "then": {"required": ["beat"], "not": {"required": ["signature_id"]}}},
+        {"if": {"properties": {"action": {"const": "update"}}}, "then": {"required": ["signature_id"],
+          "anyOf": [{"required": ["beat"]}, {"required": ["numerator_groups"]}, {"required": ["denominator"]}, {"required": ["ticks"]}]}},
+        {"if": {"properties": {"action": {"const": "delete"}}}, "then": {"required": ["signature_id"],
+          "not": {"anyOf": [{"required": ["beat"]}, {"required": ["numerator_groups"]}, {"required": ["denominator"]}, {"required": ["ticks"]}]}}},
+        {"if": {"properties": {"action": {"const": "set_base"}}}, "then": {
+          "not": {"anyOf": [{"required": ["beat"]}, {"required": ["signature_id"]}]},
+          "anyOf": [{"required": ["numerator_groups"]}, {"required": ["denominator"]}, {"required": ["ticks"]}]}}
+      ]
+    }
+  }
+]
