@@ -50,6 +50,13 @@ After building, the builder imports the new ZIPs with the bundle's released load
 
 The builder generates one versioned ZIP per mod in `dist/`. Use `--out` to choose a fresh folder for a repeat build. Each ZIP includes the compiled helper, generated manifest, sources and checksums. Use **Mods → Add Mod…** in Patchbay to import the ZIP.
 
+For Agent Bridge, pass `--mod agent-bridge` and use stock Windows Bitwig
+6.1.7 with Patchbay 0.36.0-dev.16. The ZIP includes its Python CLI and stdio
+MCP server under `client/`. See the [Agent Bridge setup and live smoke test](../agent-bridge/README.md).
+
+For Tutorial Log, pass `--mod grid-tutorial-log` and use stock Windows Bitwig
+6.1.7 with Patchbay 0.36.0-dev.16. See the [recorder setup and output](../grid-tutorial-log/README.md).
+
 ### Scalpel Stem Separation
 
 Use `--mod scalpel-stems` with stock Windows Bitwig 6.1.4, JDK 25.0.4.1 and
