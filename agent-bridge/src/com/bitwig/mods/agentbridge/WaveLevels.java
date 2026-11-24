@@ -20,9 +20,22 @@ final class WaveLevels {
 
     private WaveLevels() {}
 
+    /** Receives every frame of a render, for measurements beyond Peak, RMS and LUFS. */
+    interface FrameSink {
+        void start(int channels, long frames);
+        void add(double[] frame);
+        void finish(Map<String, Object> result);
+    }
+
     static Map<String, Object> read(Path path) throws IOException {
+        return read(path, List.of());
+    }
+
+    static Map<String, Object> read(Path path, List<FrameSink> sinks) throws IOException {
         try (var file = new RandomAccessFile(path.toFile(), "r")) {
             var format = locateData(file);
+            for (FrameSink sink : sinks) sink.start(format.channels(), format.frames());
+            double[] frameValues = new double[format.channels()];
             var meters = new Channel[format.channels()];
             for (int index = 0; index < meters.length; index++) meters[index] = new Channel();
             var loudness = new Loudness();
@@ -35,12 +48,14 @@ final class WaveLevels {
                 samples.rewind();
                 for (int frame = 0; frame < frameCount; frame++) {
                     double weightedEnergy = 0;
-                    for (Channel meter : meters) {
+                    for (int channel = 0; channel < meters.length; channel++) {
                         float value = samples.getFloat();
                         if (!Float.isFinite(value)) throw new IOException("The render contains a non-finite sample.");
-                        weightedEnergy += meter.add(value);
+                        weightedEnergy += meters[channel].add(value);
+                        frameValues[channel] = value;
                     }
                     loudness.add(weightedEnergy);
+                    for (FrameSink sink : sinks) sink.add(frameValues);
                 }
                 remaining -= frameCount;
             }
@@ -51,8 +66,10 @@ final class WaveLevels {
                         "peak_dbfs", decibels(meter.peak * meter.peak),
                         "rms_dbfs", decibels(meter.energy / format.frames()), "over_samples", meter.overSamples));
             }
-            return fields("frames", format.frames(), "duration_seconds", (double) format.frames() / SAMPLE_RATE,
+            var result = fields("frames", format.frames(), "duration_seconds", (double) format.frames() / SAMPLE_RATE,
                     "channels", channels, "integrated_lufs", loudness.integrated());
+            for (FrameSink sink : sinks) sink.finish(result);
+            return result;
         }
     }
 
@@ -118,7 +135,7 @@ final class WaveLevels {
         return new String(id, java.nio.charset.StandardCharsets.US_ASCII);
     }
 
-    private static Double decibels(double energy) {
+    static Double decibels(double energy) {
         return energy > 0 ? 10 * Math.log10(energy) : null;
     }
 

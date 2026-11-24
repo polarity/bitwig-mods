@@ -74,7 +74,8 @@ final class NativeAudioExport {
         return launch(document, mode, start, end, sources, sampleRate, bits, depth, directory, null);
     }
 
-    static Object analyze(CmH document, String mode, double start, double end, List<Source> sources) {
+    static Object analyze(CmH document, String mode, double start, double end, List<Source> sources,
+                          AudioAnalysis.Options options) {
         String saved = document.iEE();
         Path folder;
         try {
@@ -85,13 +86,14 @@ final class NativeAudioExport {
         if (folder == null || !Files.isDirectory(folder)) {
             throw new RequestError("export_unavailable", "Save the project before measuring it.");
         }
+        if (options != null && options.renderDir() != null) folder = options.renderDir();
         var transport = document.jPe();
         double seconds = Math.max(0, transport.BBg(end) - transport.BBg(start));
         // Stereo 32-bit float at 48 kHz per source, with one second of slack for Bitwig's buffer alignment.
         long frames = (long) Math.ceil(seconds * WaveLevels.SAMPLE_RATE) + WaveLevels.SAMPLE_RATE;
         long needed = sources.size() * (frames * 2 * Float.BYTES + 4096) + SPACE_RESERVE;
         return launch(document, mode, start, end, sources, WaveLevels.SAMPLE_RATE, 32, yvd.sCA, null,
-                new Scratch(folder, needed));
+                new Scratch(folder, needed, options));
     }
 
     /** Removes analysis folders that a crash or an older bridge build left in the system temp directory. */
@@ -103,7 +105,7 @@ final class NativeAudioExport {
         }
     }
 
-    private record Scratch(Path folder, long neededBytes) {}
+    private record Scratch(Path folder, long neededBytes, AudioAnalysis.Options options) {}
 
     private static Object launch(CmH document, String mode, double start, double end, List<Source> sources,
                                  int sampleRate, int bits, yvd depth, Path outputDirectory, Scratch scratch) {
@@ -162,7 +164,7 @@ final class NativeAudioExport {
                 outputs.add(new Output(directory.resolve(name + ".wav"), source.id(), source.name()));
             }
             job = new Job(mode, start, end, sampleRate, bits, List.copyOf(outputs), analyze ? directory : null,
-                    analyze ? scratch.neededBytes() : 0);
+                    analyze ? scratch.neededBytes() : 0, analyze ? scratch.options() : null);
             JOBS.put(job.id, job);
             if (JOBS.size() > HISTORY_SIZE) {
                 var expired = JOBS.values().iterator();
@@ -316,12 +318,15 @@ final class NativeAudioExport {
         final List<Output> outputs;
         final Path tempDirectory;
         final long neededBytes;
+        final AudioAnalysis.Options options;
         String status = "running";
         String message;
         List<Map<String, Object>> measurements;
+        Map<String, Object> sidechain;
 
         Job(String mode, double start, double end, int sampleRate, int bits, List<Output> outputs, Path tempDirectory,
-            long neededBytes) {
+            long neededBytes, AudioAnalysis.Options options) {
+            this.options = options;
             this.mode = mode;
             this.start = start;
             this.end = end;
@@ -385,10 +390,16 @@ final class NativeAudioExport {
             try {
                 if (renderCompleted) {
                     for (Output output : outputs) {
-                        var levels = WaveLevels.read(output.path());
+                        var levels = WaveLevels.read(output.path(), AudioAnalysis.sinks(options, output.trackId()));
                         levels.put("track_id", output.trackId());
                         levels.put("track_name", output.trackName());
                         result.add(levels);
+                    }
+                    if (options != null && options.sidechain() != null) {
+                        var report = AudioAnalysis.sidechainReport(options.sidechain(), result);
+                        synchronized (JOBS) {
+                            sidechain = report;
+                        }
                     }
                 }
             } catch (Throwable failure) {
@@ -413,8 +424,11 @@ final class NativeAudioExport {
         Object snapshot() {
             synchronized (JOBS) {
                 if (isAnalysis()) {
-                    return fields("analysis_id", id, "status", status, "message", message, "mode", mode,
-                            "start_beat", start, "end_beat", end, "sample_rate", sampleRate, "tracks", measurements);
+                    var snapshot = fields("analysis_id", id, "status", status, "message", message, "mode", mode,
+                            "start_beat", start, "end_beat", end, "sample_rate", sampleRate,
+                            "render_dir", tempDirectory.getParent().toString(), "tracks", measurements);
+                    if (sidechain != null && measurements != null) snapshot.put("sidechain", sidechain);
+                    return snapshot;
                 }
                 return fields("export_id", id, "status", status, "message", message, "mode", mode,
                         "start_beat", start, "end_beat", end, "sample_rate", sampleRate, "bit_depth", bits,

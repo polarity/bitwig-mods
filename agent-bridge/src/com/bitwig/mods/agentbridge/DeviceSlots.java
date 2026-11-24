@@ -12,6 +12,9 @@ import com.bitwig.flt.packaging.core.odK; // native catalog entry
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -102,6 +105,24 @@ final class DeviceSlots {
         if (!(device.Qnz() instanceof EXx)) return null;
         UUID type = device.beI();
         return layouts().stream().filter(layout -> layout.uuid().equals(type)).findFirst().orElse(null);
+    }
+
+    /** Whether the device is Polymer, Filter+ or Sweep, whose panel addresses built-in Grid modules. */
+    static boolean hasLayout(utt device) {
+        return layout(device) != null;
+    }
+
+    /** Modules that sit in one of the device's panel slots, such as Polymer's filter. Empty for other devices. */
+    static Set<ZFS> slotModules(utt device) {
+        Set<ZFS> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        Layout layout = layout(device);
+        if (layout == null) return result;
+        EXx grid = (EXx) device.Qnz();
+        for (Slot slot : layout.slots()) {
+            ZFS module = grid.Anf(slot.index());
+            if (module != null) result.add(module);
+        }
+        return result;
     }
 
     /** Whether grid_edit would shift a module that the device's panel addresses by position. */

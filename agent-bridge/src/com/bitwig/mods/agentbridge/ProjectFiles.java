@@ -7,9 +7,12 @@ import com.bitwig.flt.app.Hvv; // running Studio application
 import com.bitwig.flt.app.gEH; // native project lifecycle and file commands
 import com.bitwig.flt.app.lfZ; // open flags used by Bitwig when activating a project tab
 
+import com.bitwig.flt.document.core.master.CmH; // live project document
+
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -23,12 +26,14 @@ final class ProjectFiles {
     static boolean handles(String method) {
         return switch (method) {
             case "project_new", "project_open", "project_save_as", "project_save", "project_collect_and_save",
+                 "project_close", "project_reload",
                  "preset_search", "preset_get", "sample_search", "project_export_status", "project_audio_analysis_status" -> true;
             default -> false;
         };
     }
 
-    static void dispatch(aCG tab, String method, Arguments args, CompletableFuture<Object> pending) {
+    static void dispatch(ProjectAccess project, aCG tab, String method, Arguments args,
+                         CompletableFuture<Object> pending) {
         if (method.equals("project_export_status") || method.equals("project_audio_analysis_status")) {
             pending.complete(NativeAudioExport.status(args, method.equals("project_audio_analysis_status")));
             return;
@@ -60,6 +65,10 @@ final class ProjectFiles {
         }
         args.string("project_id");
         if (tab == null) throw new RequestError("no_project", "Open a project in Bitwig first.");
+        if (method.equals("project_close") || method.equals("project_reload")) {
+            closeOrReload(studio, project, tab, method.equals("project_reload"), args, pending);
+            return;
+        }
         if (!method.equals("project_save_as")) {
             saveExisting(studio, tab, method.equals("project_collect_and_save"), args, pending);
             return;
@@ -110,6 +119,98 @@ final class ProjectFiles {
                         "Bitwig reported completion but the project file was not found."));
             }
             @Override public void beI(Exception failure) { pending.completeExceptionally(failure); }
+        });
+    }
+
+    /**
+     * Closes the tab without Bitwig's save prompt, after an optional save. A reload then opens the same
+     * file again and binds the new document, so the new project_id shows a fresh load from disk.
+     */
+    private static void closeOrReload(gEH studio, ProjectAccess project, aCG tab, boolean reload, Arguments args,
+                                      CompletableFuture<Object> pending) {
+        args.only("project_id", "save");
+        if (!reload && !args.has("save")) {
+            throw Arguments.invalid("Pass save: true to save before closing, or save: false to discard unsaved changes.");
+        }
+        boolean save = !args.has("save") || args.bool("save");
+        CmH document = (CmH) tab.Anf();
+        String current = document.iEE();
+        Path path = current == null || current.isBlank() ? null : Path.of(current);
+        if ((save || reload) && (path == null || !Files.isRegularFile(path))) {
+            throw new RequestError("project_unsaved", "Save the project to a .bwproject file with project_save_as first.");
+        }
+        if (document.np2()) throw new RequestError("project_recording", "Stop recording before closing the project.");
+        var window = studio.LRq();
+        if (window == null) throw new RequestError("bitwig_busy", "Bitwig has no active project window.");
+        String previousId = project.bind(document);
+        String previousTab = ProjectTabs.id(tab);
+        Runnable close = () -> studio.Gef(tab, false, window, new Pv() { // native Close Project without the save prompt
+            @Override public void taskCompleted() {
+                studio.asyncExec(() -> {
+                    try {
+                        if (!reload) {
+                            pending.complete(ProjectAccess.fields("closed", true, "saved", save,
+                                    "path", path == null ? null : path.toString(), "previous_project_id", previousId,
+                                    "previous_tab_id", previousTab));
+                            return;
+                        }
+                        reopen(studio, project, document, path, save, previousId, previousTab, pending);
+                    } catch (Throwable failure) {
+                        pending.completeExceptionally(failure);
+                    }
+                });
+            }
+            @Override public void beI(Exception failure) { pending.completeExceptionally(failure); }
+            @Override public void beI(String failure) {
+                pending.completeExceptionally(new RequestError("close_refused", failure));
+            }
+        });
+        if (!save) {
+            close.run();
+            return;
+        }
+        studio.beI(tab, path.toFile(), false, false, new Pv() {
+            @Override public void taskCompleted() {
+                studio.asyncExec(() -> {
+                    try {
+                        close.run();
+                    } catch (Throwable failure) {
+                        pending.completeExceptionally(failure);
+                    }
+                });
+            }
+            @Override public void beI(Exception failure) { pending.completeExceptionally(failure); }
+        });
+    }
+
+    private static void reopen(gEH studio, ProjectAccess project, CmH closed, Path path, boolean saved,
+                               String previousId, String previousTab, CompletableFuture<Object> pending) {
+        long started = System.nanoTime();
+        studio.beI(path.toString(), studio, ACTIVATE_TAB, new PPR() {
+            @Override public void beI(Object ignored) {
+                studio.asyncExec(() -> {
+                    try {
+                        aCG active = ProjectAccess.activeTab();
+                        if (active == null || !(active.Anf() instanceof CmH loaded) || loaded == closed
+                                || !path.toString().equals(loaded.iEE())) {
+                            throw new RequestError("reload_unconfirmed",
+                                    "Bitwig did not activate the reopened project. Check project_list_tabs and ui_status.");
+                        }
+                        pending.complete(ProjectAccess.fields("reloaded", true, "saved", saved,
+                                "path", path.toString(), "project_id", project.bind(loaded),
+                                "previous_project_id", previousId, "tab_id", ProjectTabs.id(active),
+                                "previous_tab_id", previousTab, "loaded_at", Instant.now().toString(),
+                                "load_ms", (System.nanoTime() - started) / 1_000_000,
+                                "file_modified_at", Files.getLastModifiedTime(path).toInstant().toString()));
+                    } catch (Throwable failure) {
+                        pending.completeExceptionally(failure);
+                    }
+                });
+            }
+            @Override public void beI(Exception failure) {
+                pending.completeExceptionally(new RequestError("reload_failed",
+                        "Bitwig could not open the project again: " + failure.getMessage()));
+            }
         });
     }
 

@@ -530,6 +530,252 @@ def assert_detector(actual, expected):
 SIDECHAIN_DETECTOR_FIXTURE = {"low_cut_hz": 45, "high_cut_hz": 390, "rise_ms": 4.5, "fall_ms": 140, "mode": "rms"}
 
 
+def find_parameter(parameters, *words, kind="double"):
+    """First parameter of a kind whose ID or name contains one of the words."""
+    for word in words:
+        for parameter in parameters:
+            key = (parameter.get("id") or parameter.get("parameter_id") or "").lower()
+            name = (parameter.get("name") or "").lower()
+            if parameter["kind"] == kind and (word in key or word in name):
+                return parameter
+    raise AssertionError((words, [(p.get("id") or p.get("parameter_id"), p.get("name")) for p in parameters]))
+
+
+def poll_analysis(rpc, job, timeout=60):
+    deadline = time.monotonic() + timeout
+    while job["status"] in ("running", "analyzing") and time.monotonic() < deadline:
+        time.sleep(0.2)
+        job = rpc("project_audio_analysis_status", analysis_id=job["analysis_id"])
+    assert job["status"] == "completed", job
+    return job
+
+
+def test_modulator_grid(rpc, base, out):
+    """Native modulators on Polymer's Grid modules, modulator parameters, deletion, units, batches and compact replies."""
+    track = rpc("track_add", **base, name="Modulator Grid", kind="instrument")["id"]
+    owner = dict(base, track_id=track)
+    polymer = dict(owner, device_id=rpc("device_add_native", **owner, device_name="Polymer")["id"])
+
+    # 5: Polymer's panel controls appear as module parameters.
+    listed = rpc("device_parameters", **polymer)
+    filter_slot = {slot["slot"]: slot for slot in rpc("device_slots_get", **polymer)["slots"]}["filter"]
+    module_groups = {group["module_id"]: group for group in listed["module_parameters"]}
+    assert filter_slot["module_id"] in module_groups, listed["module_parameters"]
+    filter_module = filter_slot["module_id"]
+    cutoff = find_parameter(module_groups[filter_module]["parameters"], "cutoff", "freq")
+    resonance = find_parameter(module_groups[filter_module]["parameters"], "reson", "res")
+
+    # 4: grid_get reports display text and native units; set_parameter accepts a unit.
+    graph = rpc("grid_get", **polymer)
+    module, = [item for item in graph["modules"] if item["id"] == filter_module]
+    shown = next(item for item in module["parameters"] if item["id"] == cutoff["id"])
+    assert shown["display"] and shown["unit"] == "normalized", shown
+    unit = shown.get("native_unit")
+    if unit:
+        low, high = shown["native_min"], shown["native_max"]
+        wanted = low + 0.3 * (high - low)
+        changed = rpc("grid_edit", **polymer, response="changed", operations=[
+            {"op": "set_parameter", "module_id": filter_module, "parameter_id": cutoff["id"], "value": wanted, "unit": unit}])
+        assert [item["id"] for item in changed["modules"]] == [filter_module], changed
+        after = next(item for item in changed["modules"][0]["parameters"] if item["id"] == cutoff["id"])
+        assert math.isclose(after["native_value"], wanted, rel_tol=1e-3, abs_tol=1e-3), (wanted, after)
+        rpc("grid_edit", **polymer, operations=[{"op": "set_parameter", "module_id": filter_module,
+            "parameter_id": cutoff["id"], "value": high * 10 + 1, "unit": unit}], error="must be between")
+    summary = rpc("grid_edit", **polymer, response="summary", operations=[
+        {"op": "set_parameter", "module_id": filter_module, "parameter_id": cutoff["id"], "value": 0.55}])
+    assert summary["changed_module_ids"] == [filter_module] and "modules" not in summary, summary
+    full_size = len(json.dumps(rpc("grid_get", **polymer)))
+    assert len(json.dumps(summary)) * 10 < full_size, (len(json.dumps(summary)), full_size)
+    by_module = rpc("device_parameter_get", **polymer, module_id=filter_module, parameter_id=cutoff["id"])
+    assert math.isclose(by_module["value"], 0.55, abs_tol=1e-6) and by_module["display"], by_module
+
+    # 1-2: Random on Polymer, its Rate, and a mapping into the filter module.
+    random = rpc("modulator_add", **polymer, modulator_name="Random")
+    target = dict(polymer, modulator_id=random["id"])
+    parameters = rpc("modulator_parameters_get", **target)["parameters"]
+    assert parameters and all("display" in item for item in parameters if item["kind"] != "boolean"), parameters
+    rate = find_parameter(parameters, "rate", "speed", "freq")
+    rate_value = 0.37 if not math.isclose(rate["value"], 0.37, abs_tol=0.01) else 0.61
+    updated = rpc("modulator_parameter_set", **target, parameter_id=rate["parameter_id"], value=rate_value)
+    assert math.isclose(updated["value"], rate_value, abs_tol=1e-6) and updated["modulator_id"] == random["id"], updated
+    if updated.get("native_unit"):
+        again = rpc("modulator_parameter_set", **target, parameter_id=rate["parameter_id"],
+                    value=updated["native_value"], unit=updated["native_unit"])
+        assert math.isclose(again["value"], rate_value, abs_tol=1e-4), (updated, again)
+    enum = next((item for item in parameters if item["kind"] == "enum" and len(item["choices"]) > 1), None)
+    if enum:
+        label = enum["choices"][1]
+        picked = rpc("modulator_parameter_set", **target, parameter_id=enum["parameter_id"], value=label)
+        assert picked["display"] == label, picked
+        rpc("modulator_parameter_set", **target, parameter_id=enum["parameter_id"], value=enum["choices"][enum["index"]])
+
+    rpc("modulation_set", **target, target_module_id="missing", parameter_id=cutoff["id"], depth=0.3,
+        error="No Grid module matches")
+    route = rpc("modulation_set", **target, target_module_id=filter_module, parameter_id=cutoff["id"], depth=0.3)
+    assert route["target_module_id"] == filter_module and math.isclose(route["depth"], 0.3, abs_tol=1e-6), route
+    # The reported flow: the display name of the panel control, without a module ID.
+    # A different depth, so the call records its own Undo step; Undo below returns to 0.3.
+    by_name = rpc("modulation_set", **target, parameter_id=cutoff["name"], depth=0.35)
+    assert by_name["id"] == route["id"] and by_name["target_module_id"] == filter_module, (route, by_name)
+    assert math.isclose(by_name["depth"], 0.35, abs_tol=1e-6), by_name
+
+    def mapping():
+        listed = {item["id"]: item for item in rpc("modulator_list", **polymer)["modulators"]}
+        routes = [r for output in listed[random["id"]]["outputs"] for r in output["routes"]] if random["id"] in listed else []
+        grid_routes = [r for r in rpc("grid_get", **polymer)["modulation_routes"]
+                       if r.get("source_modulator_id") == random["id"]]
+        return routes, grid_routes
+
+    routes, grid_routes = mapping()
+    assert [(r["target_module_id"], r["target_parameter_id"]) for r in routes] == [(filter_module, cutoff["id"])], routes
+    assert [r["id"] for r in grid_routes] == [route["id"]], grid_routes
+    assert rpc("project_undo", **base, expected_label="Agent: Set Modulation Mapping")["undone"]
+    assert math.isclose(mapping()[0][0]["depth"], 0.3, abs_tol=1e-6), mapping()
+    assert rpc("project_undo", **base, expected_label="Agent: Set Modulation Mapping")["undone"]
+    assert mapping() == ([], []), mapping()
+    assert rpc("project_redo", **base, expected_label="Redo Agent: Set Modulation Mapping")["redone"]
+    routes, grid_routes = mapping()
+    assert len(routes) == 1 and math.isclose(routes[0]["depth"], 0.3, abs_tol=1e-6) and len(grid_routes) == 1, routes
+
+    # grid_edit with a native modulator as source.
+    grid_route = rpc("grid_edit", **polymer, response="changed", operations=[
+        {"op": "set_modulation", "source_modulator_id": random["id"], "target_module_id": filter_module,
+         "parameter_id": resonance["id"], "depth": -0.2}])
+    added, = [r for r in grid_route["modulation_routes"] if r.get("target_parameter_id") == resonance["id"]]
+    assert added["source_modulator_id"] == random["id"] and math.isclose(added["depth"], -0.2, abs_tol=1e-6), added
+    rpc("grid_edit", **polymer, operations=[{"op": "delete_modulation", "route_id": added["id"]}])
+    assert len(mapping()[0]) == 1
+
+    # 3: delete a modulator with a mapping, Undo restores both.
+    before_lfo = rpc("modulator_list", **polymer)["modulators"]
+    lfo = rpc("modulator_add", **polymer, modulator_name="LFO")
+    rpc("modulation_set", **polymer, modulator_id=lfo["id"], target_module_id=filter_module,
+        parameter_id=resonance["id"], depth=0.1)
+    deleted = rpc("modulator_delete", **polymer, modulator_id=lfo["id"])
+    assert deleted == {"deleted_modulator_id": lfo["id"], "removed_route_count": 1}, deleted
+    names = lambda: sorted(item["name"] for item in rpc("modulator_list", **polymer)["modulators"])
+    initial = sorted(item["name"] for item in before_lfo)
+    assert names() == initial, names()
+    assert rpc("project_undo", **base, expected_label="Agent: Delete Modulator")["undone"]
+    restored = [item for item in rpc("modulator_list", **polymer)["modulators"] if item["name"] == "LFO"]
+    assert len(restored) == 1 and restored[0]["outputs"][0]["routes"], restored
+    assert rpc("project_redo", **base, expected_label="Redo Agent: Delete Modulator")["redone"]
+    assert names() == initial, names()
+
+    # 8: batch with references to an earlier result.
+    batch = rpc("project_edit_batch", **base, label="Modulator Batch", operations=[
+        {"tool": "modulator_add", "arguments": dict(polymer, modulator_name="LFO")},
+        {"tool": "modulation_set", "arguments": dict(polymer, modulator_id="$0.id", target_module_id=filter_module,
+                                                     parameter_id=resonance["id"], depth=0.15)},
+        {"tool": "device_parameter_set", "arguments": dict(polymer, module_id=filter_module,
+                                                           parameter_id=resonance["id"], value=0.4)},
+        {"tool": "device_update", "arguments": dict(polymer, name="Batch Polymer")},
+    ])
+    assert batch["undo_label"] == "Agent: Modulator Batch", batch
+    assert batch["results"][1]["target_module_id"] == filter_module, batch["results"][1]
+    assert names() == sorted(initial + ["LFO"]), names()
+    assert rpc("project_undo", **base, expected_label="Agent: Modulator Batch")["undone"]
+    assert names() == initial, names()
+
+    # 6: enums expose choices; 7: compact routing replies.
+    eq = rpc("device_add_native", **owner, device_name="EQ-5")
+    enums = [item for item in rpc("device_parameters", **owner, device_id=eq["id"])["parameters"] if item["kind"] == "enum"]
+    assert enums and all(item["choices"] and item["display"] in item["choices"] for item in enums), enums
+    first = enums[0]
+    other = next(choice for choice in first["choices"] if choice != first["display"])
+    picked = rpc("device_parameter_set", **owner, device_id=eq["id"], parameter_id=first["parameter_id"],
+                 kind="enum", value=other)
+    assert picked["display"] == other, picked
+    short = rpc("track_routing_get", **owner, verbose=False)
+    assert "outputs" not in short and "inputs" not in short and short["output"], short
+    overview = rpc("routing_overview", **base)
+    row = next(item for item in overview["tracks"] if item["track_id"] == track)
+    assert row["output_matches_parent"] and row["expected_output_track_id"] == overview["master_track_id"], row
+
+    expected = {"filter_module_name": module_groups[filter_module]["module_name"],
+                "filter_module_uuid": module_groups[filter_module]["module_uuid"],
+                "cutoff": cutoff["id"], "rate": rate["parameter_id"], "rate_value": rate_value, "depth": 0.3}
+    print(f"MODULATOR_GRID_OK Random -> {expected['filter_module_name']}.{cutoff['id']} depth 0.3, "
+          f"{rate['parameter_id']}={updated.get('display')}, modulator delete/undo, batch refs, enum choices, "
+          f"compact replies ({len(json.dumps(summary))} vs {full_size} bytes)", flush=True)
+    return expected
+
+
+def check_modulator_grid_reload(rpc, base, expected):
+    before = base["project_id"]
+    reloaded = rpc("project_reload", **base)
+    assert reloaded["reloaded"] and reloaded["project_id"] != before and reloaded["previous_project_id"] == before, reloaded
+    assert reloaded["loaded_at"] and reloaded["load_ms"] >= 0, reloaded
+    rpc("project_get", project_id=before, error="active project changed")
+    state = rpc("project_get", project_id=reloaded["project_id"])
+    assert state["path"] == reloaded["path"], (state["path"], reloaded)
+    status = rpc("ui_status")
+    assert status["blocked_by_dialog"] is not True, status
+    track = next(item["id"] for item in state["tracks"] if item["name"] == "Modulator Grid")
+    owner = dict(project_id=reloaded["project_id"], track_id=track)
+    polymer_id = next(item["id"] for item in rpc("device_chain_list", **owner)["chain"]["devices"]
+                      if item["name"] == "Polymer")
+    polymer = dict(owner, device_id=polymer_id)
+    modulators = rpc("modulator_list", **polymer)["modulators"]
+    random, = [item for item in modulators if item["name"] == "Random"]
+    routes = [route for output in random["outputs"] for route in output["routes"]]
+    assert len(routes) == 1, routes
+    route = routes[0]
+    module = next(item for item in rpc("grid_get", **polymer)["modules"] if item["id"] == route["target_module_id"])
+    assert module["module_uuid"] == expected["filter_module_uuid"], module
+    assert route["target_parameter_id"] == expected["cutoff"], route
+    assert math.isclose(route["depth"], expected["depth"], abs_tol=1e-6), route
+    rate = next(item for item in rpc("modulator_parameters_get", **polymer, modulator_id=random["id"])["parameters"]
+                if item["parameter_id"] == expected["rate"])
+    assert math.isclose(rate["value"], expected["rate_value"], abs_tol=1e-6), rate
+    grid_routes = [item for item in rpc("grid_get", **polymer)["modulation_routes"]
+                   if item.get("source_modulator_id") == random["id"]]
+    assert [item["id"] for item in grid_routes] == [route["id"]], grid_routes
+    print(f"MODULATOR_GRID_RELOAD_OK new project_id after {reloaded['load_ms']} ms, Random -> "
+          f"{module['name']}.{route['target_parameter_id']} depth {route['depth']:.2f}, "
+          f"{expected['rate']}={rate['display']}, no blocking dialog", flush=True)
+    return {"project_id": reloaded["project_id"]}, owner
+
+
+def test_analysis_extras(rpc, base, owner, out):
+    """10-11: true peak, bands, fundamental, timeline and Audio Sidechain ducking from a render."""
+    activate_test_engine(rpc, base)
+    rpc("clip_add_notes", **owner, name="Modulator Grid Note", start_beat=0, length_beats=4,
+        notes=[dict(key=45, start_beat=0, length_beats=4)])
+    trigger = dict(base, track_id=rpc("track_add", **base, name="SC Trigger", kind="instrument")["id"])
+    rpc("device_add_native", **trigger, device_name="Polymer")
+    rpc("clip_add_notes", **trigger, name="SC Hits", start_beat=0, length_beats=4,
+        notes=[dict(key=36, start_beat=beat, length_beats=0.2, velocity=1.0) for beat in (0, 1, 2, 3)])
+    tool = dict(owner, device_id=rpc("device_add_native", **owner, device_name="Tool")["id"])
+    sidechain = rpc("modulator_add", **tool, modulator_name="Audio Sidechain")
+    rpc("native_sidechain_set", **tool, modulator_id=sidechain["id"], route_id=f"{trigger['track_id']}/pre_fader",
+        detector={"low_cut_hz": 30, "high_cut_hz": 300, "rise_ms": 2, "fall_ms": 120, "mode": "peak"})
+    rpc("modulation_set", **tool, modulator_id=sidechain["id"], parameter_id="VOLUME", depth=-0.6)
+    rpc("project_save", **base)
+    job = rpc("project_analyze_audio", **base, mode="stems", track_ids=[owner["track_id"]], start_beat=0, end_beat=4,
+              render_dir=str(out), bands="octave", fundamental=True, timeline={"resolution_ms": 20},
+              sidechain={"track_id": owner["track_id"], "device_id": tool["device_id"], "modulator_id": sidechain["id"]})
+    job = poll_analysis(rpc, job)
+    assert Path(job["render_dir"]) == out, job["render_dir"]
+    assert not list(out.glob(".agent-bridge-mix-*")), list(out.glob(".agent-bridge-mix-*"))
+    tracks = {item["track_id"]: item for item in job["tracks"]}
+    assert set(tracks) == {owner["track_id"], trigger["track_id"]}, tracks.keys()
+    pad = tracks[owner["track_id"]]
+    for channel in pad["channels"]:
+        assert channel["true_peak_dbtp"] >= channel["peak_dbfs"] - 1e-6, channel
+    assert len(pad["bands"]) == 10 and pad["timeline"]["rms_db"], pad["bands"]
+    fundamental = pad["fundamental"]
+    # Key 45 plays 110 Hz; the default Polymer's sub oscillator one octave down sets the period at 55 Hz.
+    assert fundamental["hz"] and abs(fundamental["hz"] - 55) / 55 < 0.03 and fundamental["note"] == "A0", fundamental
+    report = job["sidechain"]
+    summary = report["summary"]
+    assert report["trigger_track_id"] == trigger["track_id"] and summary["trigger_count"] >= 3, summary
+    assert summary["max_ducking_db"] is not None and summary["max_ducking_db"] < -3, summary
+    print(f"ANALYSIS_EXTRAS_OK true peak {pad['true_peak_dbtp']:.2f} dBTP, f0 {fundamental['hz']} Hz "
+          f"({fundamental['note']}), {summary['trigger_count']} triggers, max ducking {summary['max_ducking_db']} dB, "
+          f"median recovery {summary['median_recovery_ms']} ms", flush=True)
+
+
 def test_native_sidechains(rpc, base, out):
     activate_test_engine(rpc, base)
     key = dict(base, track_id=rpc("track_add", **base, name="Native Sidechain Key", kind="audio")["id"])
@@ -5176,6 +5422,8 @@ def main():
     standalone.add_argument("--history-only", action="store_true", help="Verify guarded Undo and Redo through native project history")
     standalone.add_argument("--project-key-only", action="store_true", help="Verify the global transport key, Undo/Redo and reopening")
     standalone.add_argument("--tempo-only", action="store_true", help="Verify Arranger tempo automation and its native time map")
+    standalone.add_argument("--modulator-grid-only", action="store_true",
+                            help="Verify native modulators on Polymer Grid modules, reload and analysis extras")
     standalone.add_argument("--tempo-from-audio-only", action="store_true", help="Verify extracting Arranger tempo from audio beat markers")
     parser.add_argument("--plugin-routing-format", choices=("clap", "vst3"), default="clap",
                         help="Polarity-SC-Dark format for the plug-in routing signal test")
@@ -5565,6 +5813,17 @@ def main():
         assert launcher_landmarks_snapshot(mcp, restored) == expected
         test_mcp(command, restored["project_id"])
         print("LAUNCHER_LANDMARKS_REOPEN_OK scene and cue metadata, clip contents, automation and stop button", flush=True)
+        return
+    if args.modulator_grid_only:
+        out = args.out.resolve()
+        rpc("project_save_as", **base, path=str(out / f"{name}.bwproject"))
+        expected = test_modulator_grid(rpc, base, out)
+        rpc("project_save", **base)
+        reloaded, owner = check_modulator_grid_reload(rpc, base, expected)
+        test_analysis_extras(rpc, reloaded, owner, out)
+        closed = rpc("project_close", **reloaded, save=True)
+        assert closed["closed"] and closed["previous_project_id"] == reloaded["project_id"], closed
+        print("PROJECT_CLOSE_OK saved and closed without a prompt", flush=True)
         return
     if args.native_sidechain_only:
         out = args.out.resolve()

@@ -19,7 +19,7 @@
   },
   {
     "name": "project_edit_batch",
-    "description": "Apply ordered model edits in one native Undo step. Supply the project_id once and use the same argument names as the individual tools. If an edit fails, revert earlier changes in this batch.",
+    "description": "Apply ordered model edits in one native Undo step. Supply the project_id once and use the same argument names as the individual tools. If an edit fails, revert earlier changes in this batch. A string argument of the form \"$N.field\" (for example \"$0.id\" or \"$1.outputs.0.id\") is replaced with that field of operation N's result, so a modulator added earlier can be mapped and configured in the same batch.",
     "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "operations"],
@@ -31,7 +31,7 @@
           "items": {
             "type": "object", "additionalProperties": false, "required": ["tool", "arguments"],
             "properties": {
-              "tool": {"enum": ["arrangement_move_section","arrangement_duplicate_section", "arrangement_insert_section", "arrangement_insert_time", "arrangement_remove_section", "arrangement_ripple_move_section", "arrangement_reorder_sections", "arrangement_meter_edit", "arrangement_tempo_edit","arrangement_tempo_from_audio","project_update","transport_set_loop","cue_add","cue_update","cue_delete","scene_update","scene_duplicate","scene_delete","launcher_slot_set_stop_button","track_add","track_update","clip_add_notes","clip_edit_notes","clip_update","clip_duplicate","clip_delete","clip_move","clip_trim","clip_split","clip_slice_in_place","clip_consolidate","clip_edit_audio_events","clip_apply_fades","clip_edit_event_repeats","clip_edit_event_operators","clip_comp_edit","automation_set_point","automation_move_point","automation_delete_point","grid_create","grid_edit"]},
+              "tool": {"enum": ["arrangement_move_section","arrangement_duplicate_section", "arrangement_insert_section", "arrangement_insert_time", "arrangement_remove_section", "arrangement_ripple_move_section", "arrangement_reorder_sections", "arrangement_meter_edit", "arrangement_tempo_edit","arrangement_tempo_from_audio","project_update","transport_set_loop","cue_add","cue_update","cue_delete","scene_update","scene_duplicate","scene_delete","launcher_slot_set_stop_button","track_add","track_update","clip_add_notes","clip_edit_notes","clip_update","clip_duplicate","clip_delete","clip_move","clip_trim","clip_split","clip_slice_in_place","clip_consolidate","clip_edit_audio_events","clip_apply_fades","clip_edit_event_repeats","clip_edit_event_operators","clip_comp_edit","automation_set_point","automation_move_point","automation_delete_point","grid_create","grid_edit","device_add_native","device_update","device_parameter_set","modulator_add","modulator_delete","modulator_parameter_set","modulation_set","modulation_delete","native_sidechain_set","track_routing_set"]},
               "arguments": {"type": "object"}
             }
           }
@@ -231,6 +231,24 @@
     }
   },
   {
+    "name": "project_reload",
+    "description": "Reload the active project from disk: save it (unless save is false), close its tab without Bitwig's save prompt and open the same .bwproject file again. The result has a new project_id and tab_id, loaded_at and load_ms. Use it to confirm that the saved file opens. save: false discards unsaved changes and loads the last saved state. A Bitwig crash while opening shows as bridge_unavailable or timeout; call ui_status afterwards for dialogs such as missing media.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}, "save": {"type": "boolean", "default": true}}
+    }
+  },
+  {
+    "name": "project_close",
+    "description": "Close the active project tab without Bitwig's save prompt. save: true saves to the existing .bwproject first; save: false discards unsaved changes. Call project_get afterwards for the tab Bitwig selects next.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "save"],
+      "properties": {"project_id": {"type": "string"}, "save": {"type": "boolean"}}
+    }
+  },
+  {
     "name": "project_save_as",
     "description": "Save the current project as a new native .bwproject file in an existing folder. An existing destination is rejected. Use project_get first.",
     "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
@@ -296,17 +314,35 @@
   },
   {
     "name": "project_analyze_audio",
-    "description": "Render an Arranger range through Bitwig and measure sample Peak and raw RMS in dBFS, samples above full scale and integrated loudness in LUFS. Mixdown measures the master. Stems measures selected post-fader tracks, or the top-level non-master tracks if omitted. Requires a saved project and a connected engine. The temporary render goes to a hidden .agent-bridge-mix-* folder in the project folder and is deleted afterwards; the request fails with insufficient_space if that drive cannot hold it. Poll project_audio_analysis_status with the returned analysis_id.",
+    "description": "Render an Arranger range through Bitwig and measure sample Peak, 4x oversampled true peak (dBTP) and raw RMS in dBFS, samples above full scale and integrated loudness in LUFS. Optionally measure band levels, a fundamental-frequency estimate, a level timeline, and the ducking an Audio Sidechain modulator produces. Mixdown measures the master. Stems measures selected post-fader tracks, or the top-level non-master tracks if omitted. Requires a saved project and a connected engine. The temporary render goes to a hidden .agent-bridge-mix-* folder in render_dir (default: BITWIG_AGENT_RENDER_DIR, else the project folder) and is deleted afterwards; the request fails with insufficient_space if that drive cannot hold it. Poll project_audio_analysis_status with the returned analysis_id.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
       "properties": {"project_id": {"type": "string"}, "mode": {"enum": ["mixdown", "stems"]},
         "track_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"type": "string"}},
         "start_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
-        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000}}}
+        "end_beat": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "render_dir": {"type": "string", "description": "Absolute existing folder for the temporary render, for example on a drive with free space."},
+        "bands": {"oneOf": [{"const": "octave"},
+          {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "object", "additionalProperties": false,
+            "required": ["low_hz", "high_hz"], "properties": {"name": {"type": "string"},
+              "low_hz": {"type": "number", "minimum": 0, "maximum": 23000}, "high_hz": {"type": "number", "minimum": 1, "maximum": 24000}}}}],
+          "description": "\"octave\" for ten octave bands from 31.5 Hz to 16 kHz, or custom bands. Each band reports rms_dbfs, relative_db to the full-band RMS and energy_share, using fourth-order Butterworth edges."},
+        "fundamental": {"oneOf": [{"type": "boolean"}, {"type": "object", "additionalProperties": false,
+          "properties": {"min_hz": {"type": "number", "minimum": 20, "maximum": 4000}, "max_hz": {"type": "number", "minimum": 25, "maximum": 5000}}}],
+          "description": "Estimate the fundamental (YIN on the loudest frames). Reports hz, Bitwig note name (C3 = key 60), cents and confidence."},
+        "timeline": {"type": "object", "additionalProperties": false,
+          "properties": {"resolution_ms": {"type": "number", "minimum": 1, "maximum": 10000, "default": 50}},
+          "description": "Per-track rms_db and peak_db series from the start of the range, at most 4000 points."},
+        "sidechain": {"type": "object", "additionalProperties": false, "required": ["track_id", "modulator_id"],
+          "properties": {"track_id": {"type": "string", "description": "Track that hosts the Audio Sidechain modulator (the ducked track)."},
+            "device_id": {"type": "string", "description": "Host device, such as Tool. Omit for a track modulator."},
+            "modulator_id": {"type": "string"},
+            "resolution_ms": {"type": "number", "minimum": 1, "maximum": 1000, "default": 5}},
+          "description": "Requires mode stems; adds the trigger and ducked tracks to the render. The result's sidechain object has detector_db (an estimate of the detector curve from the trigger stem and the detector settings), the measured follower_rms_db of the ducked track, ducking_db relative to its 95th-percentile level, onsets and a summary."}}}
   },
   {
     "name": "project_audio_analysis_status",
-    "description": "Read a mix-analysis job's status and resulting measurements. The result includes frame count, duration, channel levels and integrated LUFS for the 48 kHz render. Silence or a missing complete loudness block is represented by null.",
+    "description": "Read a mix-analysis job's status and resulting measurements. The result includes render_dir, frame count, duration, channel levels with true_peak_dbtp, integrated LUFS for the 48 kHz render, and bands, fundamental, timeline and sidechain results when requested. Silence or a missing complete loudness block is represented by null.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["analysis_id"],
       "properties": {"analysis_id": {"type": "string"}}}
@@ -587,7 +623,15 @@
     "description": "Read the current track input and output, available audio sources and destinations, and available sends. Select a route ID from the returned inputs or outputs to make a routing edit.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id"],
-      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}}}
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
+        "verbose": {"type": "boolean", "default": true, "description": "false omits the lists of possible routes and returns only the current assignment."}}}
+  },
+  {
+    "name": "routing_overview",
+    "description": "List every track's current audio output, parent group and expected destination (its immediate parent group, or Master for top-level tracks) without the lists of possible routes. output_matches_parent and mismatch_count flag tracks that bypass their group.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {"project_id": {"type": "string"}}}
   },
   {
     "name": "track_routing_set",
@@ -595,7 +639,8 @@
     "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "direction", "route_id"],
       "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
-        "direction": {"enum": ["input", "output"]}, "route_id": {"type": "string"}}}
+        "direction": {"enum": ["input", "output"]}, "route_id": {"type": "string"},
+        "verbose": {"type": "boolean", "default": true, "description": "false omits the lists of possible routes and returns only the current assignment."}}}
   },
   {
     "name": "clips_list",
@@ -1326,7 +1371,8 @@
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id"],
       "anyOf": [{"required": ["device_id"]}, {"required": ["modulator_id"]}],
       "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"},
-        "device_id": {"type": "string"}, "modulator_id": {"type": "string"}}}
+        "device_id": {"type": "string"}, "modulator_id": {"type": "string"},
+        "verbose": {"type": "boolean", "default": true, "description": "false omits the lists of possible routes and returns only the current assignment."}}}
   },
   {
     "name": "native_sidechain_set",
@@ -1373,7 +1419,7 @@
   },
   {
     "name": "grid_get",
-    "description": "Read the live Grid patch on a device, including modules, positions, signal ports, cables, editable parameters and modulation mappings. Use device_chain_list to locate Grid devices.",
+    "description": "Read the live Grid patch on a device, including modules, positions, signal ports, cables, editable parameters and modulation mappings. Continuous parameters report the normalized value, Bitwig's display text and the value in its native unit (native_value, native_unit, native_min, native_max); enums report choices and display. modulation_routes include mappings from Grid modules and from the device's native modulators (source_modulator_id). Use device_chain_list to locate Grid devices, including Polymer, Filter+ and Sweep.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["track_id", "device_id"],
@@ -1390,12 +1436,13 @@
         "device_type": {"enum": ["poly", "fx", "note"]}, "chain_id": {"type": "string"},
         "index": {"type": "integer", "minimum": 0}, "name": {"type": "string"}, "empty": {"type": "boolean", "default": false},
         "operations": {"type": "array", "maxItems": 128, "items": {"type": "object", "required": ["op"]},
-          "description": "See grid_edit for the operation schema. Omit to keep the factory patch."}}
+          "description": "See grid_edit for the operation schema. Omit to keep the factory patch."},
+        "response": {"enum": ["full", "changed", "summary"], "default": "full", "description": "changed returns only the modules, cables and routes the operations touched; summary returns counts and changed IDs."}}
     }
   },
   {
     "name": "grid_edit",
-    "description": "Apply an ordered set of Grid operations in one Undo step. Refer to existing modules by their grid_get IDs and to new modules by their $ref aliases. The response contains the updated graph and an alias-to-ID map. Uses native grid coordinates and input/output port IDs. On Polymer, Filter+ and Sweep, switch slot modules with device_slot_set; grid_edit rejects removing their built-in modules.",
+    "description": "Apply an ordered set of Grid operations in one Undo step. Refer to existing modules by their grid_get IDs and to new modules by their $ref aliases. The response contains the updated graph and an alias-to-ID map; pass response changed or summary to keep it small. Uses native grid coordinates and input/output port IDs. On Polymer, Filter+ and Sweep, switch slot modules with device_slot_set; grid_edit rejects removing their built-in modules.",
     "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "device_id", "operations"],
@@ -1406,6 +1453,7 @@
       },
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "response": {"enum": ["full", "changed", "summary"], "default": "full", "description": "changed returns only the modules, cables and routes the operations touched; summary returns counts and changed IDs."},
         "operations": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"oneOf": [
           {"type": "object", "additionalProperties": false, "required": ["op", "ref", "module_uuid", "x", "y"],
             "properties": {"op": {"const": "add_module"}, "ref": {"type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_-]{0,63}$"},
@@ -1429,10 +1477,12 @@
           {"type": "object", "additionalProperties": false, "required": ["op", "module_id"],
             "description": "Remove the assignment from a Grid Sampler.",
             "properties": {"op": {"const": "clear_sample"}, "module_id": {"type": "string"}}},
-          {"type": "object", "additionalProperties": false, "required": ["op", "source_module_id", "parameter_id", "depth"],
-            "oneOf": [{"required": ["target_module_id"]}, {"required": ["target_device_id"]}],
-            "description": "Create a native mapping or change its depth. Get module parameters and outputs from grid_get, or get native device parameters from device_parameters.",
+          {"type": "object", "additionalProperties": false, "required": ["op", "parameter_id", "depth"],
+            "allOf": [{"oneOf": [{"required": ["target_module_id"]}, {"required": ["target_device_id"]}]},
+              {"oneOf": [{"required": ["source_module_id"]}, {"required": ["source_modulator_id"]}]}],
+            "description": "Create a native mapping or change its depth. The source is a Grid module with a modulation output, or a native modulator on this device (source_modulator_id from modulator_list), as when dragging a device modulator onto a Polymer knob. Get module parameters and outputs from grid_get, or native device parameters from device_parameters.",
             "properties": {"op": {"const": "set_modulation"}, "source_module_id": {"type": "string"},
+              "source_modulator_id": {"type": "string"},
               "output_id": {"type": "string"}, "target_module_id": {"type": "string"},
               "target_device_id": {"type": "string"}, "parameter_id": {"type": "string"},
               "depth": {"type": "number", "minimum": -1, "maximum": 1}}},
@@ -1440,8 +1490,9 @@
             "properties": {"op": {"const": "delete_modulation"}, "route_id": {"type": "string"}}},
           {"type": "object", "additionalProperties": false, "required": ["op", "module_id", "parameter_id", "value"],
             "properties": {"op": {"const": "set_parameter"}, "module_id": {"type": "string"},
-              "parameter_id": {"type": "string"}, "value": {"type": ["number", "boolean"],
-                "description": "Use a normalized number from 0 to 1, a Boolean, or a zero-based choice index as reported by grid_get."}}}
+              "parameter_id": {"type": "string"}, "value": {"type": ["number", "boolean", "string"],
+                "description": "A normalized number from 0 to 1 (or a value in unit), a Boolean, or a zero-based choice index or choice label as reported by grid_get."},
+              "unit": {"type": "string", "default": "normalized", "description": "Write the value in a display unit, such as hertz, milliseconds, seconds, percent, semitones or decibel. Values outside the native range are rejected."}}}
         ]}}
       }
     }
@@ -1494,11 +1545,12 @@
   },
   {
     "name": "device_parameters",
-    "description": "List direct parameters on a Bitwig-native device or a hosted CLAP or VST3 plug-in in any chain on the track. Hosted devices report load_state. Continuous values are normalized to 0–1.",
+    "description": "List direct parameters on a Bitwig-native device or a hosted CLAP or VST3 plug-in in any chain on the track. Hosted devices report load_state. Continuous values are normalized to 0–1, and native continuous controls add display, native_unit and native_value. Enums report value, index, display and choices. Polymer, Filter+ and Sweep also list module_parameters: the panel controls in their Grid modules (Cutoff, Resonance, Drive, envelopes), addressed by module_id with the device parameter, modulation and automation tools.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["track_id", "device_id"],
-      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"}}
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "include_modules": {"type": "boolean", "description": "Include module_parameters. Defaults to true for Polymer, Filter+ and Sweep and false for other devices."}}
     }
   },
   {
@@ -1513,13 +1565,15 @@
   },
   {
     "name": "device_parameter_get",
-    "description": "Read one parameter from a Bitwig-native device or a hosted CLAP or VST3 plug-in. Use device_parameters for IDs and types. Use normalized 0–1 for hosted plug-ins. Native controls may also accept compatible units.",
+    "description": "Read one parameter from a Bitwig-native device, a Grid module of a device (module_id), or a hosted CLAP or VST3 plug-in. Use device_parameters for IDs and types. Use normalized 0–1 for hosted plug-ins. Native controls may also accept compatible units. The result includes display text, and choices for enums.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false,
-      "required": ["track_id", "device_id", "parameter_id", "kind"],
+      "required": ["track_id", "device_id", "parameter_id"],
+      "anyOf": [{"required": ["kind"]}, {"required": ["module_id"]}],
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "module_id": {"type": "string", "description": "Grid module ID from device_parameters.module_parameters or grid_get. parameter_id is then the module parameter ID, and kind may be omitted."},
         "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
         "unit": {"type": "string", "default": "normalized"}
       }
@@ -1527,16 +1581,18 @@
   },
   {
     "name": "device_parameter_set",
-    "description": "Set a parameter on a Bitwig-native device or a loaded CLAP or VST3 plug-in in any chain on the track. Hosted plug-ins accept kind double and normalized values from 0–1. For native devices also use Boolean or enum values as reported by device_parameters.",
+    "description": "Set a parameter on a Bitwig-native device, a Grid module of a device (module_id, for example Polymer's filter Cutoff), or a loaded CLAP or VST3 plug-in in any chain on the track. Hosted plug-ins accept kind double and normalized values from 0–1. For native devices also use Boolean values, an enum's native value or one of its choice labels as reported by device_parameters, or a continuous value in a unit such as hertz, milliseconds or decibel.",
     "annotations": {"readOnlyHint": false, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false,
-      "required": ["project_id", "track_id", "device_id", "parameter_id", "kind", "value"],
+      "required": ["project_id", "track_id", "device_id", "parameter_id", "value"],
+      "anyOf": [{"required": ["kind"]}, {"required": ["module_id"]}],
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "module_id": {"type": "string", "description": "Grid module ID from device_parameters.module_parameters or grid_get. parameter_id is then the module parameter ID, and kind may be omitted."},
         "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
         "unit": {"type": "string", "default": "normalized"},
-        "value": {"type": ["number", "boolean"]}
+        "value": {"type": ["number", "boolean", "string"], "description": "A string selects an enum choice by label."}
       }
     }
   },
@@ -1552,7 +1608,7 @@
   },
   {
     "name": "modulator_list",
-    "description": "List native modulators, their output IDs and current parameter mappings on a device. Omit device_id for the track's modulator grid.",
+    "description": "List native modulators, their output IDs and current parameter mappings on a device. Mappings into Grid modules (for example Polymer's filter) include target_module_id. Omit device_id for the track's modulator grid.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["track_id"],
@@ -1571,14 +1627,47 @@
     }
   },
   {
+    "name": "modulator_delete",
+    "description": "Remove a native modulator and all of its mappings in one Undo step. Omit device_id for the track's modulator grid.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "modulator_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "modulator_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "modulator_parameters_get",
+    "description": "List a native modulator's parameters, such as LFO Rate, Timebase, Shape, Phase and Retrigger or Random Rate, Smooth and trigger mode. Each entry has parameter_id, kind, the normalized value, display text, native_unit and native_value, and choices for enums. Omit device_id for the track's modulator grid.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id", "modulator_id"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "modulator_id": {"type": "string"}}
+    }
+  },
+  {
+    "name": "modulator_parameter_set",
+    "description": "Set one native modulator parameter in one Undo step. Continuous parameters take a normalized value or a value in unit (for example hertz, milliseconds, percent); enums take a choice label or native value; switches take a Boolean. parameter_id may also be the parameter's display name. Returns the updated parameter.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "modulator_id", "parameter_id", "value"],
+      "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
+        "modulator_id": {"type": "string"}, "parameter_id": {"type": "string"},
+        "unit": {"type": "string", "default": "normalized"},
+        "value": {"type": ["number", "boolean", "string"]}}
+    }
+  },
+  {
     "name": "modulation_set",
-    "description": "Create or update a direct mapping from a modulator output to a continuous device or mixer parameter within its native scope. device_id selects the source host and defaults to the track grid. Choose output_id for multi-output modulators. For device parameters, target_device_id defaults to the source device.",
+    "description": "Create or update a direct mapping from a modulator output to a continuous device, Grid module or mixer parameter within its native scope. device_id selects the source host and defaults to the track grid. Choose output_id for multi-output modulators. For device parameters, target_device_id defaults to the source device. For a Grid module parameter, as on Polymer, Filter+ and Sweep, pass target_module_id with the parameter ID from grid_get or device_parameters.module_parameters; a parameter_id or display name such as Cutoff Frequency that only one module of the target exposes also resolves without target_module_id.",
     "annotations": {"readOnlyHint": false, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "modulator_id", "depth"],
       "oneOf": [{"required": ["parameter_id"]}, {"required": ["mixer_parameter"]}],
       "properties": {"project_id": {"type": "string"}, "track_id": {"type": "string"}, "device_id": {"type": "string"},
         "modulator_id": {"type": "string"}, "output_id": {"type": "string"}, "target_device_id": {"type": "string"},
+        "target_module_id": {"type": "string", "description": "Grid module of the target device."},
         "parameter_id": {"type": "string"}, "mixer_parameter": {"enum": ["volume", "pan", "send"]},
         "send_index": {"type": "integer", "minimum": 0},
         "depth": {"type": "number", "minimum": -1, "maximum": 1, "description": "Signed fraction of the target's native value range."}}
@@ -1609,13 +1698,13 @@
     "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "mode"],
-      "oneOf": [{"required": ["mixer_parameter"]}, {"required": ["device_id", "parameter_id", "kind"]}],
+      "oneOf": [{"required": ["mixer_parameter"]}, {"required": ["device_id", "parameter_id"]}],
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"},
         "mode": {"enum": ["additive", "multiplicative"]},
         "mixer_parameter": {"enum": ["volume", "pan", "send"]},
         "send_index": {"type": "integer", "minimum": 0, "description": "Required when mixer_parameter is send."},
-        "device_id": {"type": "string"}, "parameter_id": {"type": "string"}, "kind": {"const": "double"}
+        "device_id": {"type": "string"}, "module_id": {"type": "string"}, "parameter_id": {"type": "string"}, "kind": {"const": "double"}
       }
     }
   },
@@ -1637,14 +1726,14 @@
   },
   {
     "name": "automation_set_point",
-    "description": "Set a point or update the point at the same beat. Choose lane_id, mixer_parameter, or device_id/parameter_id/kind. For relative automation target a clip and use an existing routed lane or prepare one with automation_create_relative_route. Use automation_clip_id for an existing automation clip or source clip_id (with scene_index in Launcher) to create or edit clip automation.",
+    "description": "Set a point or update the point at the same beat. Choose lane_id, mixer_parameter, or device_id/parameter_id/kind (or device_id/module_id/parameter_id for a Grid module control such as Polymer's Cutoff). For relative automation target a clip and use an existing routed lane or prepare one with automation_create_relative_route. Use automation_clip_id for an existing automation clip or source clip_id (with scene_index in Launcher) to create or edit clip automation.",
     "annotations": {"readOnlyHint": false, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "beat"],
       "oneOf": [
         {"required": ["lane_id"]},
         {"required": ["mixer_parameter"]},
-        {"required": ["device_id", "parameter_id", "kind"]}
+        {"required": ["device_id", "parameter_id"]}
       ],
       "allOf": [{"oneOf": [{"required": ["value"]}, {"required": ["relative_value"]}]}],
       "properties": {
@@ -1654,7 +1743,7 @@
         "mode": {"enum": ["absolute", "additive", "multiplicative"], "description": "Checks a lane_id or selects a matching existing route for a mixer or device parameter."},
         "mixer_parameter": {"enum": ["volume", "pan", "mute", "send"]},
         "send_index": {"type": "integer", "minimum": 0, "description": "Required for mixer_parameter send. Get indices from track_get."},
-        "device_id": {"type": "string"}, "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
+        "device_id": {"type": "string"}, "module_id": {"type": "string", "description": "Grid module ID for a module parameter; kind is then optional."}, "parameter_id": {"type": "string"}, "kind": {"enum": ["double", "boolean", "enum"]},
         "beat": {"type": "number"},
         "value": {"type": "number", "minimum": 0, "maximum": 1, "description": "Normalized value of the selected lane or parameter. Absolute writes by parameter follow its base Macro when present and return the Macro's normalized value. For additive automation 0.5 is neutral."},
         "relative_value": {"type": "number", "minimum": -0.5, "maximum": 1, "description": "Use instead of value. Signed additive offset from -0.5 to +0.5, or multiplicative factor from 0 to 1."},

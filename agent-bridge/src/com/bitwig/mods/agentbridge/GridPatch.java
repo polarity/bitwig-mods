@@ -7,6 +7,7 @@ import bitwig.obf.xdh; // native continuous parameter atom
 import com.bitwig.base.geom.Mlq; // native integer rectangle
 import com.bitwig.flt.document.core.master.PES;
 import com.bitwig.flt.document.core.master.device.GoC; // Grid output
+import com.bitwig.flt.document.core.master.device.QFr; // native device modulator
 import com.bitwig.flt.document.core.master.device.ZFS; // Grid module
 import com.bitwig.flt.document.core.master.device.aII; // Grid input
 import com.bitwig.flt.document.core.master.device.aoy; // native modulation output
@@ -20,12 +21,15 @@ import com.google.gson.JsonArray;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -42,6 +46,9 @@ final class GridPatch {
     private final Function<Object, String> id;
     private final BiFunction<String, String, PES> deviceParameter;
     private final utt device;
+    private final Set<ZFS> touched = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<String> removed = new ArrayList<>();
+    private final Set<String> touchedRoutes = new HashSet<>();
 
     GridPatch(utt device, Function<Object, String> id, BiFunction<String, String, PES> deviceParameter) {
         this.grid = device.Qnz();
@@ -88,7 +95,7 @@ final class GridPatch {
             var details = fields("id", moduleId, "module_uuid", module.p1J().beI(), "name", module.af(),
                     "x", module.MgQ(), "y", module.unz(), "width", module.IvP(), "height", module.CtA(),
                     "inputs", ins, "outputs", outs,
-                    "parameters", parameters(module).map(GridPatch::parameterInfo).toList());
+                    "parameters", parameters(module).map(atom -> NativeValues.describe(atom, atom.aH_())).toList());
             var modulationOutputs = new ArrayList<Map<String, Object>>();
             for (aoy output : modulationOutputs(module)) {
                 String outputId = id.apply(output);
@@ -110,6 +117,7 @@ final class GridPatch {
             if (sampler != null) details.put("sampler", sampler);
             descriptions.add(details);
         }
+        routes.addAll(nativeModulatorRoutes(modules));
         var cables = new ArrayList<Map<String, Object>>();
         for (ZFS module : modules) {
             inputs(module).forEach(port -> {
@@ -121,8 +129,23 @@ final class GridPatch {
     }
 
     Map<String, Object> edit(JsonArray operations) {
+        return edit(operations, "full");
+    }
+
+    static String responseMode(Arguments args) {
+        String mode = args.string("response", "full");
+        if (!mode.equals("full") && !mode.equals("changed") && !mode.equals("summary")) {
+            throw Arguments.invalid("response must be full, changed or summary.");
+        }
+        return mode;
+    }
+
+    Map<String, Object> edit(JsonArray operations, String response) {
         if (device.zFd()) throw Arguments.invalid("This Grid device is read-only.");
         var aliases = new LinkedHashMap<String, ZFS>();
+        touched.clear();
+        removed.clear();
+        touchedRoutes.clear();
         for (var item : operations) {
             if (!item.isJsonObject()) throw Arguments.invalid("Each Grid operation must be an object.");
             var op = new Arguments(item.getAsJsonObject());
@@ -151,8 +174,34 @@ final class GridPatch {
             if (grid.dvk().contains(module)) added.put(alias, id.apply(module));
         });
         var result = read();
+        if (!response.equals("full")) result = compact(result, response);
         result.put("module_ids", added);
+        if (!removed.isEmpty()) result.put("removed_module_ids", List.copyOf(removed));
         return result;
+    }
+
+    /** Keeps only the modules, cables and routes that the operations touched, or only counts. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> compact(Map<String, Object> full, String response) {
+        var ids = new HashSet<String>();
+        for (ZFS module : touched) if (grid.dvk().contains(module)) ids.add(id.apply(module));
+        var modules = (List<Map<String, Object>>) full.get("modules");
+        var cables = (List<Map<String, Object>>) full.get("cables");
+        var routes = (List<Map<String, Object>>) full.get("modulation_routes");
+        var changedCables = cables.stream().filter(cable ->
+                ids.contains(((Map<String, Object>) cable.get("from")).get("module_id"))
+                        || ids.contains(((Map<String, Object>) cable.get("to")).get("module_id"))).toList();
+        var changedRoutes = routes.stream().filter(route -> ids.contains(route.get("source_module_id"))
+                || ids.contains(route.get("target_module_id")) || touchedRoutes.contains(route.get("id"))).toList();
+        if (response.equals("summary")) {
+            return fields("device_id", deviceId, "response", "summary", "module_count", modules.size(),
+                    "cable_count", cables.size(), "modulation_route_count", routes.size(),
+                    "changed_module_ids", ids.stream().sorted().toList(),
+                    "changed_route_ids", changedRoutes.stream().map(route -> route.get("id")).toList());
+        }
+        return fields("device_id", deviceId, "response", "changed",
+                "modules", modules.stream().filter(module -> ids.contains(module.get("id"))).toList(),
+                "cables", changedCables, "modulation_routes", changedRoutes);
     }
 
     void clear() {
@@ -186,11 +235,14 @@ final class GridPatch {
         grid.MgQ((wh2) module); // attach at the end of the live module collection
         if (!grid.dvk().contains(module)) throw unconfirmed("add the module");
         aliases.put(alias, module);
+        touched.add(module);
     }
 
     private void move(Arguments op, Map<String, ZFS> aliases) {
         op.only("op", "module_id", "x", "y");
-        place(module(op.string("module_id"), aliases), coordinate(op, "x"), coordinate(op, "y"));
+        ZFS module = module(op.string("module_id"), aliases);
+        place(module, coordinate(op, "x"), coordinate(op, "y"));
+        touched.add(module);
     }
 
     private void place(ZFS module, int x, int y) {
@@ -215,6 +267,17 @@ final class GridPatch {
     }
 
     private void remove(ZFS module) {
+        removed.add(id.apply(module));
+        touched.remove(module);
+        // Native removal can reconnect compatible neighbors; report the neighbors as changed.
+        inputs(module).forEach(port -> {
+            if (port.GKF() != null && port.GKF().BBg(ZFS.class) instanceof ZFS from) touched.add(from);
+        });
+        for (ZFS other : modules()) {
+            inputs(other).forEach(port -> {
+                if (port.GKF() != null && port.GKF().BBg(ZFS.class) == module) touched.add(other);
+            });
+        }
         grid.beI((wh2) module); // native removal can reconnect compatible neighbors
         if (grid.dvk().contains(module)) throw unconfirmed("remove the module");
     }
@@ -234,6 +297,7 @@ final class GridPatch {
         }
         input.Gef(output); // native connection atom, grouped by the bridge's existing Undo transaction
         if (input.GKF() != output) throw unconfirmed("connect the cable");
+        touched.add(source);
     }
 
     private void disconnect(Arguments op, Map<String, ZFS> aliases) {
@@ -247,31 +311,42 @@ final class GridPatch {
         var to = new Arguments(op.object("to"));
         to.only("module_id", "port_id");
         ZFS target = module(to.string("module_id"), aliases);
+        touched.add(target);
         String inputId = to.string("port_id");
         return port(inputs(target).filter(candidate -> Objects.equals(candidate.az_(), inputId)), inputId);
     }
 
     private void setParameter(Arguments op, Map<String, ZFS> aliases) {
-        op.only("op", "module_id", "parameter_id", "value");
+        op.only("op", "module_id", "parameter_id", "value", "unit");
         ZFS module = module(op.string("module_id"), aliases);
-        switch (parameter(module, op.string("parameter_id"))) {
-            case xdh value -> value.d_(value.XdI().Gef(op.number("value", 0, 1)));
-            case cbF value -> value.Gef(op.bool("value"));
-            case lpr value -> {
-                var range = value.pKg();
-                int index = op.integer("value", 0, range.ymo() - 1);
-                value.Gef(range.Bqk(index).beI());
-            }
-            default -> throw new IllegalStateException("Unexpected Grid parameter type.");
-        }
+        NativeValues.prepare(parameter(module, op.string("parameter_id")), op).run();
+        touched.add(module);
     }
 
     private void setModulation(Arguments op, Map<String, ZFS> aliases) {
-        op.only("op", "source_module_id", "output_id", "target_module_id", "target_device_id", "parameter_id", "depth");
+        op.only("op", "source_module_id", "source_modulator_id", "output_id", "target_module_id", "target_device_id",
+                "parameter_id", "depth");
         if (op.has("target_module_id") == op.has("target_device_id")) {
             throw Arguments.invalid("Choose target_module_id or target_device_id.");
         }
+        if (op.has("source_module_id") == op.has("source_modulator_id")) {
+            throw Arguments.invalid("Choose source_module_id (a Grid module) or source_modulator_id "
+                    + "(a native modulator on this device).");
+        }
+        String parameterId = op.string("parameter_id");
+        if (op.has("source_modulator_id")) {
+            var modulation = new NativeModulation(device.LdK(), id);
+            var nativeOutput = modulation.output(op.string("source_modulator_id"), op.string("output_id", null));
+            ZFS targetModule = op.has("target_module_id") ? module(op.string("target_module_id"), aliases) : null;
+            PES target = targetModule != null ? address(targetModule, parameterId)
+                    : deviceParameter.apply(op.string("target_device_id"), parameterId);
+            var route = NativeModulation.setRoute(nativeOutput, target, op.number("depth", -1, 1)).get();
+            touchedRoutes.add(id.apply(route));
+            if (targetModule != null) touched.add(targetModule);
+            return;
+        }
         var source = module(op.string("source_module_id"), aliases);
+        touched.add(source);
         var outputs = modulationOutputs(source);
         aoy output;
         if (op.has("output_id")) {
@@ -283,11 +358,95 @@ final class GridPatch {
             if (outputs.size() != 1) throw Arguments.invalid("Choose an output_id from grid_get.");
             output = outputs.getFirst();
         }
-        String parameterId = op.string("parameter_id");
         PES address = op.has("target_module_id")
-                ? PES.beI(parameter(module(op.string("target_module_id"), aliases), parameterId))
+                ? address(module(op.string("target_module_id"), aliases), parameterId)
                 : deviceParameter.apply(op.string("target_device_id"), parameterId);
-        NativeModulation.setRoute(output, address, op.number("depth", -1, 1)).get();
+        var route = NativeModulation.setRoute(output, address, op.number("depth", -1, 1)).get();
+        touchedRoutes.add(id.apply(route));
+    }
+
+    /** Modulation and automation address of a Grid module parameter. */
+    PES address(String moduleId, String parameterId) {
+        return address(module(moduleId, Map.of()), parameterId);
+    }
+
+    private static PES address(ZFS module, String parameterId) {
+        PES address = PES.beI(parameter(module, parameterId));
+        if (address == null || address.LYs() == null) {
+            throw Arguments.invalid("The Grid parameter has no modulation or automation range.");
+        }
+        return address;
+    }
+
+    /** Resolves a Grid module parameter atom for the device parameter and automation tools. */
+    Ae2 atom(String moduleId, String parameterId) {
+        return parameter(module(moduleId, Map.of()), parameterId);
+    }
+
+    /**
+     * Finds the module parameter whose ID or display name matches when exactly one module exposes it,
+     * so panel controls such as Polymer's filter cutoff resolve without a module ID.
+     */
+    Map.Entry<ZFS, Ae2> uniqueParameter(String parameterId) {
+        var matches = new ArrayList<Map.Entry<ZFS, Ae2>>();
+        for (ZFS module : modules()) {
+            parameters(module).filter(atom -> parameterId.equals(atom.aH_())
+                    || (atom.Bqd() != null && parameterId.equalsIgnoreCase(atom.Bqd())))
+                    .forEach(atom -> matches.add(Map.entry(module, atom)));
+        }
+        if (matches.isEmpty()) return null;
+        if (matches.size() == 1) return matches.getFirst();
+        // Prefer a panel slot (Polymer's filter over its fixed high-pass) when only one slot module matches.
+        var slots = DeviceSlots.slotModules(device);
+        var inSlots = matches.stream().filter(match -> slots.contains(match.getKey())).toList();
+        if (inSlots.size() == 1) return inSlots.getFirst();
+        var candidates = matches.stream().map(match -> id.apply(match.getKey()) + " (" + match.getKey().af()
+                + ", " + match.getValue().aH_() + ")").distinct().toList();
+        throw Arguments.invalid("Several Grid modules expose " + parameterId + ". Pass target_module_id or module_id: "
+                + String.join(", ", candidates) + ".");
+    }
+
+    String moduleId(ZFS module) {
+        return id.apply(module);
+    }
+
+    /** Module parameters grouped by module, for devices whose panel controls live in Grid modules. */
+    List<Map<String, Object>> moduleParameters() {
+        var result = new ArrayList<Map<String, Object>>();
+        for (ZFS module : modules()) {
+            var parameters = parameters(module).map(atom -> NativeValues.describe(atom, atom.aH_())).toList();
+            if (parameters.isEmpty()) continue;
+            result.add(fields("module_id", id.apply(module), "module_name", module.af(),
+                    "module_uuid", module.p1J() == null ? null : module.p1J().beI(), "parameters", parameters));
+        }
+        return result;
+    }
+
+    /** Routes from this device's own native modulators into modules of this Grid. */
+    private List<Map<String, Object>> nativeModulatorRoutes(List<ZFS> modules) {
+        var result = new ArrayList<Map<String, Object>>();
+        var host = device.LdK();
+        if (host == null) return result;
+        Set<ZFS> inGrid = Collections.newSetFromMap(new IdentityHashMap<>());
+        inGrid.addAll(modules);
+        for (Object item : host.dvk()) {
+            if (!(item instanceof QFr modulator)) continue;
+            for (Object component : modulator.vUU().toList()) {
+                if (!(component instanceof aoy output)) continue;
+                for (dr2 route : NativeModulation.routes(output)) {
+                    var atom = route.cCV().neH();
+                    if (atom == null || !(atom.BBg(ZFS.class) instanceof ZFS target) || !inGrid.contains(target)) continue;
+                    var info = NativeModulation.routeInfo(route, id);
+                    info.put("source_modulator_id", id.apply(modulator));
+                    info.put("source_modulator_name", modulator.qVz());
+                    info.put("source_output_id", id.apply(output));
+                    info.put("target_module_id", id.apply(target));
+                    info.put("target_parameter_id", atom.aH_());
+                    result.add(info);
+                }
+            }
+        }
+        return result;
     }
 
     private void deleteModulation(Arguments op) {
@@ -298,7 +457,25 @@ final class GridPatch {
                 for (dr2 route : NativeModulation.routes(output)) {
                     if (id.apply(route).equals(routeId)) {
                         NativeModulation.deleteRoute(output, route);
+                        touchedRoutes.add(routeId);
+                        touched.add(module);
                         return;
+                    }
+                }
+            }
+        }
+        var host = device.LdK();
+        if (host != null) {
+            for (Object item : host.dvk()) {
+                if (!(item instanceof QFr modulator)) continue;
+                for (Object component : modulator.vUU().toList()) {
+                    if (!(component instanceof aoy output)) continue;
+                    for (dr2 route : NativeModulation.routes(output)) {
+                        if (id.apply(route).equals(routeId)) {
+                            NativeModulation.deleteRoute(output, route);
+                            touchedRoutes.add(routeId);
+                            return;
+                        }
                     }
                 }
             }
@@ -347,28 +524,6 @@ final class GridPatch {
                     && atom.aH_() != null && !atom.aH_().isBlank()) atoms.add(atom);
         }
         return atoms.stream();
-    }
-
-    private static Map<String, Object> parameterInfo(Ae2 atom) {
-        String parameterId = atom.aH_();
-        String name = atom.Bqd();
-        return switch (atom) {
-            case xdh value -> {
-                double normalized = value.XdI().beI(value.GwM());
-                yield fields("id", parameterId, "name", name, "kind", "double", "unit", "normalized",
-                        "value", Double.isFinite(normalized) ? normalized : null);
-            }
-            case cbF value -> fields("id", parameterId, "name", name, "kind", "boolean", "value", value.dvk());
-            case lpr value -> {
-                var choices = new ArrayList<String>();
-                var range = value.pKg();
-                for (int i = 0; i < range.ymo(); i++) choices.add(range.Bqk(i).tWW().get());
-                int index = range.Gef(value.byf());
-                yield fields("id", parameterId, "name", name, "kind", "enum", "value", index < 0 ? null : index,
-                        "choices", choices);
-            }
-            default -> throw new IllegalStateException("Unexpected Grid parameter type.");
-        };
     }
 
     private static <T> T port(Stream<T> matches, String portId) {

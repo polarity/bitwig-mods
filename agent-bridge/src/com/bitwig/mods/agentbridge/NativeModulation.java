@@ -1,10 +1,12 @@
 package com.bitwig.mods.agentbridge;
 
+import bitwig.obf.Ae2; // native parameter atom
 import bitwig.obf.UgB; // native linear modulation transfer
 import bitwig.obf.aG; // continuous value range
 import bitwig.obf.xdh; // continuous parameter atom
 import com.bitwig.flt.document.core.master.PES;
 import com.bitwig.flt.document.core.master.device.QFr; // native modulator
+import com.bitwig.flt.document.core.master.device.ZFS; // Grid module
 import com.bitwig.flt.document.core.master.device.aoy; // native modulator output
 import com.bitwig.flt.document.core.master.device.dr2; // native modulation route
 import com.bitwig.flt.document.core.master.device.itZ; // native modulator grid
@@ -12,6 +14,7 @@ import com.bitwig.flt.document.core.master.device.sgH; // native device
 import com.bitwig.flt.packaging.core.Mlq;
 import com.bitwig.flt.packaging.core.SJF;
 import com.bitwig.flt.packaging.core.odK;
+import com.bitwig.ramona.core.m1k; // document descendant search
 
 import java.util.Comparator;
 import java.util.List;
@@ -145,14 +148,66 @@ final class NativeModulation {
     }
 
     private aoy output(Arguments args) {
-        var outputs = outputs(modulator(args.string("modulator_id")));
-        if (!args.has("output_id")) {
+        return output(args.string("modulator_id"), args.string("output_id", null));
+    }
+
+    aoy output(String modulatorId, String outputId) {
+        var outputs = outputs(modulator(modulatorId));
+        if (outputId == null) {
             if (outputs.size() != 1) throw Arguments.invalid("Choose an output_id from modulator_list.");
             return outputs.getFirst();
         }
-        String outputId = args.string("output_id");
         return outputs.stream().filter(output -> id.apply(output).equals(outputId))
                 .findFirst().orElseThrow(() -> missing("modulator output", outputId));
+    }
+
+    /** Removes a modulator and, with it, all of its outgoing mappings. */
+    Supplier<Object> deleteModulator(Arguments args) {
+        QFr modulator = modulator(args.string("modulator_id"));
+        String modulatorId = id.apply(modulator);
+        int routes = 0;
+        for (aoy output : outputs(modulator)) routes += routes(output).size();
+        int removedRoutes = routes;
+        return () -> {
+            grid.beI(modulator);
+            if (grid.dvk().contains(modulator)) {
+                throw new RequestError("modulator_refused", "Bitwig did not remove the modulator.");
+            }
+            return fields("deleted_modulator_id", modulatorId, "removed_route_count", removedRoutes);
+        };
+    }
+
+    /** Scalar parameter atoms of one modulator, keyed by their native preset key. */
+    static List<Ae2> parameterAtoms(QFr modulator) {
+        var contents = modulator.MvA();
+        List<?> atoms = contents == null ? List.of() : m1k.beI(contents, Ae2.class, null).toList();
+        var result = new java.util.ArrayList<Ae2>();
+        var seen = new java.util.HashSet<String>();
+        for (Object item : atoms) {
+            if (!(item instanceof Ae2 atom) || !NativeValues.supported(atom)) continue;
+            Object owner = atom.BBg(QFr.class);
+            if (owner != null && owner != modulator) continue; // skip atoms of nested hosts
+            String key = parameterId(atom);
+            if (key == null || !seen.add(key)) continue;
+            result.add(atom);
+        }
+        return result;
+    }
+
+    static String parameterId(Ae2 atom) {
+        String key = atom.az_();
+        if (key == null || key.isBlank()) key = atom.aH_();
+        return key == null || key.isBlank() ? null : key;
+    }
+
+    static Ae2 parameterAtom(QFr modulator, String parameterId) {
+        var atoms = parameterAtoms(modulator);
+        var exact = atoms.stream().filter(atom -> parameterId.equals(parameterId(atom))).toList();
+        if (exact.size() == 1) return exact.getFirst();
+        var named = atoms.stream().filter(atom -> atom.Bqd() != null && atom.Bqd().equalsIgnoreCase(parameterId)).toList();
+        if (named.size() == 1) return named.getFirst();
+        if (named.size() > 1) throw Arguments.invalid("The modulator parameter name is ambiguous. Use its parameter_id.");
+        throw missing("modulator parameter", parameterId);
     }
 
     QFr modulator(String modulatorId) {
@@ -196,9 +251,17 @@ final class NativeModulation {
         Object device = atom == null ? null : atom.BBg(sgH.class);
         var via = route.ogS();
         Double depth = target.LYs() instanceof aG range && range.UIe() > 0 ? route.byf() / range.UIe() : null;
-        return fields("id", id.apply(route), "target_device_id", device == null ? null : id.apply(device),
+        var info = fields("id", id.apply(route), "target_device_id", device == null ? null : id.apply(device),
                 "target_parameter", atom == null ? null : atom.aH_(),
                 "target_parameter_id", atom == null ? null : atom.az_(), "depth", depth,
                 "via_output_id", via == null || via.BBg() == null ? null : id.apply(via.BBg()));
+        if (atom != null && atom.BBg(ZFS.class) instanceof ZFS module) {
+            // Grid module parameters are addressed by module ID and the parameter ID from grid_get.
+            info.put("target_module_id", id.apply(module));
+            info.put("target_module_name", module.af());
+            info.put("target_parameter_id", atom.aH_());
+            info.put("target_parameter", atom.Bqd());
+        }
+        return info;
     }
 }
