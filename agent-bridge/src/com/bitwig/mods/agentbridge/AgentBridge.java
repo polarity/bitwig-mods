@@ -32,6 +32,9 @@ public final class AgentBridge {
             listener.setDaemon(true);
             listener.start();
             NativeUiStatus.start();
+            Thread sweep = new Thread(NativeAudioExport::sweepSystemTemp, "BML-AgentBridge-Sweep");
+            sweep.setDaemon(true);
+            sweep.start();
         } catch (Throwable failure) {
             MOD.log("could not start agent bridge", failure);
         }
