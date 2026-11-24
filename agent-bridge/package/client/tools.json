@@ -296,7 +296,7 @@
   },
   {
     "name": "project_analyze_audio",
-    "description": "Render an Arranger range through Bitwig and measure sample Peak and raw RMS in dBFS, samples above full scale and integrated loudness in LUFS. Mixdown measures the master. Stems measures selected post-fader tracks, or the top-level non-master tracks if omitted. Requires a saved project and a connected engine. Poll project_audio_analysis_status with the returned analysis_id.",
+    "description": "Render an Arranger range through Bitwig and measure sample Peak and raw RMS in dBFS, samples above full scale and integrated loudness in LUFS. Mixdown measures the master. Stems measures selected post-fader tracks, or the top-level non-master tracks if omitted. Requires a saved project and a connected engine. The temporary render goes to a hidden .agent-bridge-mix-* folder in the project folder and is deleted afterwards; the request fails with insufficient_space if that drive cannot hold it. Poll project_audio_analysis_status with the returned analysis_id.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["project_id"],
       "properties": {"project_id": {"type": "string"}, "mode": {"enum": ["mixdown", "stems"]},

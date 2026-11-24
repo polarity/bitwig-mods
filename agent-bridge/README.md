@@ -1,6 +1,6 @@
 # Project: Agent Bridge
 
-Tester build **0.1.0-dev.64** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
+Tester build **0.1.0-dev.65** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
 **0.36.0-dev.16**. The mod connects a local CLI and MCP clients to the active
 Bitwig project through the native document model.
 
@@ -470,8 +470,30 @@ Use `mode: "mixdown"` for the master or `mode: "stems"` with optional
 `track_ids` for post-fader channels. Poll `project_audio_analysis_status`
 with the returned `analysis_id`.
 
-The native render runs as a 48 kHz floating-point WAV in a temporary directory.
-The bridge reads each result and removes its temporary WAV. The report includes
+The native render runs as a 48 kHz floating-point WAV in a hidden folder named
+`.agent-bridge-mix-<number>` next to the saved `.bwproject` file. The dot
+prefix and the hidden attribute keep it out of Bitwig's browser. The render
+never becomes part of the project, so Collect and Save does not copy it. The
+bridge reads each result and then deletes the whole folder, whether the
+measurement succeeds, fails or is cancelled. Bitwig's sample analysis can hold
+a fresh render open for a moment after the export, so the bridge retries the
+deletion for up to ten seconds. `completed` and `failed` are final: by the time
+the status reports either one, the folder is gone. A `completed` status always
+includes `tracks` with one entry per rendered track. A `failed` status has a
+`message` and no `tracks`.
+
+Each measurement first removes leftover `.agent-bridge-mix-*` folders in the
+project folder, for example after Bitwig crashed during a render. When the
+bridge starts, it removes the `agent-bridge-mix-*` folders that builds up to
+0.1.0-dev.64 left in Bitwig's temporary directory (`%TEMP%\bitwig` on Windows).
+It deletes only folders with these prefixes.
+
+A stereo render needs about 384 KB per second and track. For example, 240
+seconds with twelve stems need about 1.1 GB. Before rendering, the bridge
+estimates the space from the range and the tempo map. If the project drive
+lacks the space, it rejects the request with `insufficient_space`, the folder,
+the estimate and the free space. If the drive fills during the render, the job
+fails with the same details. The report includes
 sample Peak and unweighted RMS in dBFS, the number of samples with magnitude
 above full scale, and mono or stereo integrated LUFS using
 [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I).
@@ -1040,7 +1062,11 @@ project reopening. Pass
 `--media-preset <file.bwpreset>` with a sample-backed Poly Grid preset to
 verify embedded media. Pass
 `--meters-only` in a separate test session for live meters and Arranger range
-measurements. Pass `--recording-only` in a separate test session to check Arranger and Launcher
+measurements. It also checks that no analysis folder remains in the project folder
+or in `%TEMP%itwig` after a completed measurement and after a render that fails
+because the test locks its output file. It checks that stale folders are swept
+and look-alike names kept, and that an oversized range fails with
+`insufficient_space` before rendering. Put `--out` on a drive with free space. Pass `--recording-only` in a separate test session to check Arranger and Launcher
 recording, monitoring, signal in the recorded WAVs, native Undo and reopening.
 Pass `--launcher-takes-only` to check recording option updates and recording
 multiple Launcher comp takes, including media signal, Undo/Redo and reopening.

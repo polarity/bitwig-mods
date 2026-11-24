@@ -3,11 +3,13 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 from uuid import uuid4
 import wave
@@ -4009,6 +4011,8 @@ def test_mix_analysis(command, base):
     rpc("project_analyze_audio", **base, start_beat=4, end_beat=4, error="after start_beat")
     rpc("project_analyze_audio", **base, mode="stems", track_ids=[source, source], error="must be unique")
     rpc("project_audio_analysis_status", analysis_id="missing", error="No analysis matches")
+    folder = Path(project["path"]).parent
+    stale, legacy, kept = plant_stale_analysis_folders(folder)
 
     def analyze(start, end, **scope):
         started = rpc("project_analyze_audio", **base, start_beat=start, end_beat=end, **scope)
@@ -4020,6 +4024,8 @@ def test_mix_analysis(command, base):
             assert result["status"] != "failed", result
             if result["status"] == "completed":
                 assert result["sample_rate"] == 48000 and (result["start_beat"], result["end_beat"]) == (start, end)
+                assert result["tracks"] is not None and len(result["tracks"]) == len(scope.get("track_ids", [1])), result
+                assert not analysis_leftovers(folder), analysis_leftovers(folder)
                 rpc("project_export_status", export_id=started["analysis_id"], error="No export matches")
                 return {track["track_id"]: track for track in result["tracks"]}
             time.sleep(0.12)
@@ -4040,6 +4046,10 @@ def test_mix_analysis(command, base):
 
     stems = analyze(2, 6, mode="stems", track_ids=[source, bus, quiet])
     assert set(stems) == {source, bus, quiet}, stems
+    assert not stale.exists() and not legacy.exists(), (stale, legacy)
+    assert all(path.exists() for path in kept), kept
+    for path in kept:
+        shutil.rmtree(path) if path.is_dir() else path.unlink()
     verify_tone(stems[source])
     verify_tone(stems[bus])
     assert stems[quiet]["integrated_lufs"] is None
@@ -4048,8 +4058,111 @@ def test_mix_analysis(command, base):
     silent = analyze(26, 28, mode="stems", track_ids=[source])[source]
     assert abs(silent["frames"] - 48000) <= 512 and silent["integrated_lufs"] is None, silent
     assert all(channel["peak_dbfs"] is None for channel in silent["channels"]), silent
+    test_analysis_space_check(rpc, base, folder, [source, bus, quiet], project["tempo_bpm"])
+    test_failed_analysis_cleanup(rpc, base, folder, source)
     assert rpc("project_get", **base) == project
     print("MIX_ANALYSIS_OK range, post-fader stems, master, Peak and RMS, integrated LUFS and silence")
+    print("MIX_ANALYSIS_CLEANUP_OK project-folder renders removed after success and failure, stale folders swept, space check")
+
+
+def bitwig_temp():
+    # Bitwig sets java.io.tmpdir to %TEMP%\bitwig; bridge builds up to 0.1.0-dev.64 rendered there.
+    return Path(os.environ["TEMP"]) / "bitwig"
+
+
+def analysis_leftovers(folder):
+    found = [path for path in folder.glob(".agent-bridge-mix-*") if path.is_dir()]
+    temp = bitwig_temp()
+    if temp.is_dir():
+        found += [path for path in temp.glob("agent-bridge-mix-*") if path.is_dir()]
+    return found
+
+
+def plant_stale_analysis_folders(folder):
+    """Leave folders as a crash would, plus look-alikes that the sweep must keep."""
+    stale = folder / ".agent-bridge-mix-smoke-stale"
+    (stale / "nested").mkdir(parents=True)
+    (stale / "01 - Old.wav").write_bytes(b"RIFF" + bytes(64))
+    (stale / "nested" / "analysis.bin").write_bytes(bytes(16))
+    # A few bytes only: the system drive may be nearly full.
+    legacy = bitwig_temp() / "agent-bridge-mix-smoke-stale"
+    legacy.mkdir(parents=True)
+    (legacy / "Mixdown.wav").write_bytes(b"RIFF" + bytes(16))
+    kept = [folder / ".agent-bridge-mixdown-smoke-keep", folder / "agent-bridge-mix-smoke-keep",
+            folder / ".agent-bridge-mix-smoke-keep.txt"]
+    kept[0].mkdir()
+    kept[1].mkdir()
+    kept[2].write_text("not a folder", encoding="utf-8")
+    return stale, legacy, kept
+
+
+def test_analysis_space_check(rpc, base, folder, tracks, bpm):
+    """A range that cannot fit on the project drive fails before rendering, naming the folder."""
+    free = shutil.disk_usage(folder).free
+    per_beat = len(tracks) * 48000 * 2 * 4 * 60 / bpm
+    end = math.ceil(2 * free / per_beat) + 4
+    if end > 1_000_000:
+        print(f"MIX_ANALYSIS_SPACE_SKIPPED {free // 2 ** 30} GB free exceeds the longest range")
+        return
+    rpc("project_analyze_audio", **base, mode="stems", track_ids=tracks, start_beat=0, end_beat=end,
+        # mcp_call matches against repr text, which doubles Windows backslashes.
+        error="Not enough free space in " + repr(str(folder))[1:-1])
+    assert not analysis_leftovers(folder), analysis_leftovers(folder)
+
+
+def test_failed_analysis_cleanup(rpc, base, folder, track):
+    """Block Bitwig's output file so the render fails after the analysis folder exists."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    invalid = wintypes.HANDLE(-1).value
+    name = next(t["name"] for t in rpc("project_get", **base)["tracks"] if t["id"] == track)
+
+    for attempt in range(4):
+        before = {path.name for path in folder.glob(".agent-bridge-mix-*")}
+        seen = {}
+        stop = threading.Event()
+
+        def block():
+            while not stop.is_set():
+                for entry in os.scandir(folder):
+                    if entry.name.startswith(".agent-bridge-mix-") and entry.name not in before:
+                        # No sharing: Bitwig can neither write nor replace the stem until we close it.
+                        handle = kernel.CreateFileW(os.path.join(entry.path, f"01 - {name}.wav"),
+                                                    0x40000000, 0, None, 1, 0x80, None)
+                        seen.update(path=Path(entry.path), attributes=os.stat(entry.path).st_file_attributes,
+                                    handle=handle if handle != invalid else None)
+                        return
+
+        watcher = threading.Thread(target=block, daemon=True)
+        watcher.start()
+        started = rpc("project_analyze_audio", **base, mode="stems", track_ids=[track], start_beat=0, end_beat=16)
+        watcher.join(5)
+        stop.set()
+        assert seen, "the analysis folder never appeared in the project folder"
+        assert seen["path"].parent == folder and seen["attributes"] & 0x2, seen  # FILE_ATTRIBUTE_HIDDEN
+        if seen["handle"] is None:
+            print(f"MIX_ANALYSIS_BLOCK_RETRY {attempt + 1}: Bitwig opened the stem first", flush=True)
+        else:
+            time.sleep(1.5)  # keep the lock while Bitwig fails and the bridge retries its cleanup
+            kernel.CloseHandle(seen["handle"])
+        deadline = time.monotonic() + 30
+        while (job := rpc("project_audio_analysis_status", analysis_id=started["analysis_id"]))["status"] in (
+                "running", "analyzing"):
+            assert time.monotonic() < deadline, (job, rpc("ui_status")["blocking_dialog"])
+            time.sleep(0.12)
+        assert not analysis_leftovers(folder), analysis_leftovers(folder)
+        if seen["handle"] is None:
+            assert job["status"] == "completed" and len(job["tracks"]) == 1, job
+            continue
+        assert job["status"] == "failed" and job["message"] and job.get("tracks") is None, job
+        print(f"MIX_ANALYSIS_FAILURE_OK {job['message']}", flush=True)
+        return
+    raise AssertionError("could not block Bitwig's render output in four attempts")
 
 
 def recording_signature(rpc, locator, project_directory):
@@ -5552,6 +5665,7 @@ def main():
     if args.meters_only:
         out = args.out.resolve()
         saved = rpc("project_save_as", **base, path=str(out / f"{name}.bwproject"))["path"]
+        activate_test_engine(rpc, base)  # an earlier test tab may still hold the engine
         test_live_meters(command, base, out)
         test_mix_analysis(command, base)
         rpc("project_save", **base)
