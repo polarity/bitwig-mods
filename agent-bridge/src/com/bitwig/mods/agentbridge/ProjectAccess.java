@@ -54,11 +54,15 @@ import com.bitwig.flt.document.core.master.device.Mv; // hosted plug-in device
 import com.bitwig.flt.document.core.master.device.ogX; // hosted plug-in parameter
 import com.bitwig.flt.document.core.master.device.utt; // native device model
 import com.bitwig.flt.document.core.master.device.sgH; // native modulator host
+import com.bitwig.flt.document.core.master.device.ZFS; // Grid module
 import com.bitwig.flt.packaging.core.SJF; // built-in device catalog
 import com.bitwig.flt.packaging.core.Mlq; // catalog item category
 import com.bitwig.flt.packaging.core.odK; // built-in device catalog entry
 import com.bitwig.ramona.core.ytz; // native document object
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
@@ -82,6 +86,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /** Resolves the active tab on every call. Native objects stay on Bitwig's UI thread. */
 final class ProjectAccess {
@@ -100,7 +105,11 @@ final class ProjectAccess {
             "clip_add_notes", "clip_edit_notes", "clip_update", "clip_duplicate", "clip_delete",
             "clip_move", "clip_trim", "clip_split", "clip_slice_in_place", "clip_consolidate",
             "clip_edit_audio_events", "clip_apply_fades", "clip_edit_event_repeats", "clip_edit_event_operators", "clip_comp_edit",
-            "automation_set_point", "automation_move_point", "automation_delete_point", "grid_create", "grid_edit");
+            "automation_set_point", "automation_move_point", "automation_delete_point", "grid_create", "grid_edit",
+            "device_add_native", "device_update", "device_parameter_set", "modulator_add", "modulator_delete",
+            "modulator_parameter_set", "modulation_set", "modulation_delete", "native_sidechain_set", "track_routing_set");
+    // "$2.id" or "$0.modulators.1.id" refer to a field of an earlier batch result.
+    private static final Pattern BATCH_REFERENCE = Pattern.compile("\\$(\\d{1,2})((?:\\.[A-Za-z0-9_]+)+)");
     private WeakReference<CmH> active = new WeakReference<>(null);
     private String projectId;
     private long nextId;
@@ -232,7 +241,9 @@ final class ProjectAccess {
             case "device_parameters" -> listParameters(project, args);
             case "device_parameter_get" -> getParameter(project, args);
             case "device_parameter_set" -> setParameter(project, document, args);
-            case "modulator_list", "modulator_add", "modulation_set", "modulation_delete" ->
+            case "routing_overview" -> routingOverview(project, document, args);
+            case "modulator_list", "modulator_add", "modulation_set", "modulation_delete", "modulator_delete",
+                 "modulator_parameters_get", "modulator_parameter_set" ->
                     modulation(project, document, method, args);
             case "automation_list", "automation_get_points", "automation_set_point",
                  "automation_move_point", "automation_delete_point", "automation_create_relative_route" ->
@@ -501,6 +512,7 @@ final class ProjectAccess {
             try {
                 for (var operation : operations) {
                     try {
+                        resolveReferences(operation.args().json(), results);
                         results.add(callProject(project, document, operation.method(), operation.args()));
                     } catch (RequestError failure) {
                         throw new RequestError(failure.code, "Operation " + results.size() + " (" +
@@ -514,6 +526,46 @@ final class ProjectAccess {
         });
         return fields("project_id", projectId, "undo_label", history.wGt() == previous ? null : undoLabel,
                 "results", results);
+    }
+
+    /** Replaces "$N.field.path" strings with values from earlier results in the same batch. */
+    private static void resolveReferences(JsonObject input, List<Object> results) {
+        for (String key : List.copyOf(input.keySet())) {
+            if (key.equals("project_id")) continue;
+            input.add(key, resolveReference(input.get(key), results));
+        }
+    }
+
+    private static JsonElement resolveReference(JsonElement value, List<Object> results) {
+        if (value.isJsonObject()) {
+            resolveReferences(value.getAsJsonObject(), results);
+            return value;
+        }
+        if (value.isJsonArray()) {
+            var copy = new JsonArray();
+            for (var item : value.getAsJsonArray()) copy.add(resolveReference(item, results));
+            return copy;
+        }
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) return value;
+        var match = BATCH_REFERENCE.matcher(value.getAsString());
+        if (!match.matches()) return value;
+        int index = Integer.parseInt(match.group(1));
+        if (index >= results.size()) {
+            throw Arguments.invalid("Reference " + value.getAsString() + " points to an operation that has not run yet.");
+        }
+        Object current = results.get(index);
+        for (String part : match.group(2).substring(1).split("\\.")) {
+            if (current instanceof Map<?, ?> map && map.containsKey(part)) current = map.get(part);
+            else if (current instanceof List<?> list && part.matches("\\d+") && Integer.parseInt(part) < list.size()) {
+                current = list.get(Integer.parseInt(part));
+            } else {
+                throw Arguments.invalid("Reference " + value.getAsString() + " does not match the earlier result.");
+            }
+        }
+        if (current instanceof String text) return new JsonPrimitive(text);
+        if (current instanceof Number number) return new JsonPrimitive(number);
+        if (current instanceof Boolean bool) return new JsonPrimitive(bool);
+        throw Arguments.invalid("Reference " + value.getAsString() + " must resolve to a string, number or Boolean.");
     }
 
     private Object projectHistory(CmH document, Arguments args) {
@@ -864,24 +916,57 @@ final class ProjectAccess {
 
     private Object routeTrack(ApiProject project, CmH document, String method, Arguments args) {
         boolean write = method.equals("track_routing_set");
-        if (write) args.only("project_id", "track_id", "direction", "route_id");
-        else args.only("project_id", "track_id");
+        if (write) args.only("project_id", "track_id", "direction", "route_id", "verbose");
+        else args.only("project_id", "track_id", "verbose");
+        boolean verbose = !args.has("verbose") || args.bool("verbose");
         TrackEntry entry = track(project, args);
         var model = TrackStructure.model(entry.channel()).ocs();
         var channels = routingChannels(project);
-        if (!write) return routingInfo(document, entry, channels);
+        if (!write) return routingInfo(document, entry, channels, verbose);
         Runnable change = TrackRouting.change(document, model, channels, args.string("direction"), args.string("route_id"));
         return edit(project, document, args, "Agent: Change Track Routing", () -> {
             change.run();
-            return routingInfo(document, entry, channels);
+            return routingInfo(document, entry, channels, verbose);
         });
     }
 
-    private Map<String, Object> routingInfo(CmH document, TrackEntry entry, List<TrackRouting.Channel> channels) {
+    private Map<String, Object> routingInfo(CmH document, TrackEntry entry, List<TrackRouting.Channel> channels,
+                                            boolean verbose) {
         var result = TrackRouting.get(document, TrackStructure.model(entry.channel()).ocs(), channels);
+        if (!verbose) {
+            result.remove("inputs");
+            result.remove("outputs");
+        }
         result.put("track_id", id(entry.channel()));
         result.put("sends", sends(entry.channel().mixer()));
         return result;
+    }
+
+    /** Output, parent group and the expected destination of every track, without the lists of possible routes. */
+    private Object routingOverview(ApiProject project, CmH document, Arguments args) {
+        args.only("project_id");
+        args.string("project_id");
+        var tracks = tracks(project);
+        var channels = routingChannels(project);
+        String masterId = null;
+        for (TrackEntry entry : tracks) if (entry.kind().equals("master")) masterId = id(entry.channel());
+        var items = new ArrayList<Map<String, Object>>();
+        int mismatches = 0;
+        for (TrackEntry entry : tracks) {
+            if (entry.kind().equals("master")) continue;
+            var routing = TrackRouting.get(document, TrackStructure.model(entry.channel()).ocs(), channels);
+            @SuppressWarnings("unchecked")
+            var output = (Map<String, Object>) routing.get("output");
+            String expected = entry.parentId() != null ? entry.parentId() : masterId;
+            Object actual = output == null ? null : output.get("track_id");
+            boolean ok = expected != null && expected.equals(actual);
+            if (!ok) mismatches++;
+            items.add(fields("track_id", id(entry.channel()), "name", entry.channel().getTitle(), "kind", entry.kind(),
+                    "parent_id", entry.parentId(), "output", output, "expected_output_track_id", expected,
+                    "output_matches_parent", ok));
+        }
+        return fields("project_id", projectId, "master_track_id", masterId, "tracks", items,
+                "mismatch_count", mismatches);
     }
 
     private List<TrackRouting.Channel> routingChannels(ApiProject project) {
@@ -898,7 +983,8 @@ final class ProjectAccess {
     }
 
     private Object renderAudio(ApiProject project, CmH document, Arguments args, boolean analysis) {
-        if (analysis) args.only("project_id", "mode", "track_ids", "start_beat", "end_beat");
+        if (analysis) args.only("project_id", "mode", "track_ids", "start_beat", "end_beat", "render_dir", "bands",
+                "fundamental", "timeline", "sidechain");
         else args.only("project_id", "mode", "output_dir", "track_ids", "start_beat", "end_beat", "sample_rate", "bit_depth");
         args.string("project_id");
         String mode = args.string("mode", "mixdown");
@@ -928,6 +1014,25 @@ final class ProjectAccess {
             }
             default -> throw Arguments.invalid("mode must be mixdown or stems.");
         };
+        AudioAnalysis.Options options = analysis ? AudioAnalysis.Options.parse(args) : null;
+        if (analysis && args.has("sidechain")) {
+            if (!mode.equals("stems")) throw Arguments.invalid("sidechain analysis requires mode stems.");
+            var sidechain = sidechainProbe(project, document, new Arguments(args.object("sidechain")));
+            options = options.withSidechain(sidechain);
+            var byId = new LinkedHashMap<String, TrackEntry>();
+            for (TrackEntry entry : tracks) byId.put(id(entry.channel()), entry);
+            var extended = new ArrayList<>(selected);
+            for (String trackId : List.of(sidechain.triggerTrackId(), sidechain.followerTrackId())) {
+                if (extended.stream().noneMatch(entry -> id(entry.channel()).equals(trackId))) {
+                    TrackEntry entry = byId.get(trackId);
+                    if (entry == null || entry.kind().equals("master")) {
+                        throw Arguments.invalid("The sidechain trigger must be a track other than the master.");
+                    }
+                    extended.add(entry);
+                }
+            }
+            selected = extended;
+        }
         if (selected.isEmpty()) throw Arguments.invalid("Select at least one track to export.");
         var sources = new ArrayList<NativeAudioExport.Source>();
         for (TrackEntry entry : selected) {
@@ -941,8 +1046,44 @@ final class ProjectAccess {
         if (end - start < MIN_LENGTH) {
             throw Arguments.invalid("Supply an end_beat after start_beat or add clips to the Arranger.");
         }
-        if (analysis) return NativeAudioExport.analyze(document, mode, start, end, sources);
+        if (analysis) return NativeAudioExport.analyze(document, mode, start, end, sources, options);
         return NativeAudioExport.start(document, mode, start, end, sources, args);
+    }
+
+    /** Reads an Audio Sidechain modulator's detector settings, trigger source and mappings for a render analysis. */
+    private AudioAnalysis.Sidechain sidechainProbe(ApiProject project, CmH document, Arguments args) {
+        args.only("track_id", "device_id", "modulator_id", "resolution_ms");
+        var entry = track(project, args);
+        var chains = new DeviceChains(entry.channel().deviceChain(), this::id);
+        var device = args.has("device_id") ? chains.device(args.string("device_id")).model() : null;
+        Object host = device != null ? device
+                : entry.channel() instanceof ApiObject api && api.getTarget() instanceof sJU track ? track.eNb() : null;
+        var modulation = new NativeModulation(host instanceof sgH model ? model.LdK() : null, this::id);
+        var modulator = modulation.modulator(args.string("modulator_id"));
+        var detector = AudioSidechainDetector.forModulator(modulator);
+        if (detector == null) throw Arguments.invalid("sidechain.modulator_id must be an Audio Sidechain modulator.");
+        var ports = new NativeSidechain(modulator.MvA(), modulator, this::id).read(document, routingChannels(project));
+        String trigger = null;
+        for (var port : ports) {
+            @SuppressWarnings("unchecked")
+            var routing = (Map<String, Object>) port.get("routing");
+            @SuppressWarnings("unchecked")
+            var input = routing == null ? null : (Map<String, Object>) routing.get("input");
+            if (input != null && input.get("track_id") instanceof String trackId) trigger = trackId;
+        }
+        if (trigger == null) {
+            throw Arguments.invalid("Route the Audio Sidechain modulator to a track with native_sidechain_set first.");
+        }
+        var settings = detector.read();
+        double resolution = args.has("resolution_ms") ? args.number("resolution_ms", 1, 1000) : 5;
+        var routes = new ArrayList<Object>();
+        for (var item : modulation.list()) {
+            if (args.string("modulator_id").equals(item.get("id"))) routes.add(item.get("outputs"));
+        }
+        return new AudioAnalysis.Sidechain(trigger, id(entry.channel()), args.string("modulator_id"),
+                ((Number) settings.get("low_cut_hz")).doubleValue(), ((Number) settings.get("high_cut_hz")).doubleValue(),
+                ((Number) settings.get("rise_ms")).doubleValue(), ((Number) settings.get("fall_ms")).doubleValue(),
+                "rms".equals(settings.get("mode")), resolution, settings, routes);
     }
 
     private static double arrangementEnd(List<TrackEntry> tracks) {
@@ -2178,7 +2319,7 @@ final class ProjectAccess {
     private Object nativeSidechain(ApiProject project, CmH document, String method, Arguments args) {
         boolean write = method.equals("native_sidechain_set");
         if (write) {
-            args.only("project_id", "track_id", "device_id", "modulator_id", "input_id", "route_id", "detector");
+            args.only("project_id", "track_id", "device_id", "modulator_id", "input_id", "route_id", "detector", "verbose");
             if (!args.has("route_id") && !args.has("detector")) {
                 throw Arguments.invalid("Provide route_id, detector, or both.");
             }
@@ -2186,7 +2327,8 @@ final class ProjectAccess {
                 throw Arguments.invalid("input_id requires route_id.");
             }
         }
-        else args.only("project_id", "track_id", "device_id", "modulator_id");
+        else args.only("project_id", "track_id", "device_id", "modulator_id", "verbose");
+        boolean verbose = !args.has("verbose") || args.bool("verbose");
         var entry = track(project, args);
         var chains = new DeviceChains(entry.channel().deviceChain(), this::id);
         var device = args.has("device_id") ? chains.device(args.string("device_id")).model() : null;
@@ -2208,9 +2350,17 @@ final class ProjectAccess {
         }
         var channels = routingChannels(project);
         Supplier<Object> read = () -> {
+            var ports = sidechain.read(document, channels);
+            if (!verbose) {
+                for (var port : ports) {
+                    @SuppressWarnings("unchecked")
+                    var routing = (Map<String, Object>) port.get("routing");
+                    if (routing != null) routing.remove("inputs");
+                }
+            }
             var result = fields("track_id", args.string("track_id"),
                     "device_id", device == null ? null : id(device), "modulator_id", modulatorId,
-                    "sidechains", sidechain.read(document, channels));
+                    "sidechains", ports);
             if (detector != null) result.put("detector", detector.read());
             return result;
         };
@@ -2229,7 +2379,8 @@ final class ProjectAccess {
     }
 
     private Object createGrid(ApiProject project, CmH document, Arguments args) {
-        args.only("project_id", "track_id", "device_type", "chain_id", "index", "name", "empty", "operations");
+        args.only("project_id", "track_id", "device_type", "chain_id", "index", "name", "empty", "operations", "response");
+        String response = GridPatch.responseMode(args);
         String type = switch (args.string("device_type")) {
             case "poly" -> "Poly Grid";
             case "fx" -> "FX Grid";
@@ -2260,18 +2411,19 @@ final class ProjectAccess {
             }
             var patch = gridPatch(model, chains);
             if (empty) patch.clear();
-            var result = operations == null ? patch.read() : patch.edit(operations);
+            var result = operations == null ? patch.read() : patch.edit(operations, response);
             result.put("device", deviceInfo(device));
             return result;
         });
     }
 
     private Object editGrid(ApiProject project, CmH document, Arguments args) {
-        args.only("project_id", "track_id", "device_id", "operations");
+        args.only("project_id", "track_id", "device_id", "operations", "response");
         var operations = args.array("operations", 128);
         if (operations.isEmpty()) throw Arguments.invalid("Provide at least one Grid operation.");
+        String response = GridPatch.responseMode(args);
         var patch = gridPatch(project, args);
-        return transaction(project, document, args, "Agent: Edit Grid Patch", true, () -> patch.edit(operations));
+        return transaction(project, document, args, "Agent: Edit Grid Patch", true, () -> patch.edit(operations, response));
     }
 
     private GridPatch gridPatch(ApiProject project, Arguments args) {
@@ -2412,7 +2564,7 @@ final class ProjectAccess {
     }
 
     private Object listParameters(ApiProject project, Arguments args) {
-        args.only("project_id", "track_id", "device_id");
+        args.only("project_id", "track_id", "device_id", "include_modules");
         Device device = findDevice(project, args);
         var plugin = hostedPlugin(device);
         if (plugin != null) {
@@ -2437,22 +2589,37 @@ final class ProjectAccess {
             };
             if (parameter != null && parameter.handle() != null) result.add(parameter.read());
         }
-        return fields("device_id", id(device), "parameters", result);
+        var info = fields("device_id", id(device), "parameters", result);
+        // Polymer, Filter+ and Sweep keep their panel controls in Grid modules.
+        boolean slotted = model.Qnz() != null && DeviceSlots.hasLayout(model);
+        boolean modules = args.has("include_modules") ? args.bool("include_modules") : slotted;
+        if (modules && model.Qnz() != null) {
+            info.put("module_parameters", gridPatch(model, chains(project, args)).moduleParameters());
+        }
+        return info;
     }
 
     private Object getParameter(ApiProject project, Arguments args) {
-        args.only("project_id", "track_id", "device_id", "parameter_id", "kind", "unit");
+        args.only("project_id", "track_id", "device_id", "module_id", "parameter_id", "kind", "unit");
         return parameter(project, args).read();
     }
 
     private Object setParameter(ApiProject project, CmH document, Arguments args) {
-        args.only("project_id", "track_id", "device_id", "parameter_id", "kind", "unit", "value");
+        args.only("project_id", "track_id", "device_id", "module_id", "parameter_id", "kind", "unit", "value");
         DeviceParameter parameter = parameter(project, args);
+        return edit(project, document, args, "Agent: Edit Device Parameter", writeParameter(parameter, args));
+    }
+
+    /** Prepares a parameter write on the document thread; plug-in parameters apply immediately. */
+    private Supplier<Object> writeParameter(DeviceParameter parameter, Arguments args) {
         var parameterHandle = parameter.handle();
         if (parameterHandle instanceof ApiPluginDeviceParameterAtom handle) {
             args.string("project_id");
-            NativePlugins.setParameter((ogX) handle.getTarget(), args.number("value", 0, 1));
-            return parameter.read();
+            double pluginValue = args.number("value", 0, 1);
+            return () -> {
+                NativePlugins.setParameter((ogX) handle.getTarget(), pluginValue);
+                return parameter.read();
+            };
         }
         Runnable change = switch (parameter.kind()) {
             case "boolean" -> {
@@ -2460,7 +2627,9 @@ final class ProjectAccess {
                 yield () -> parameterHandle.setValue(value);
             }
             case "enum" -> {
-                int value = args.integer("value", Integer.MIN_VALUE, Integer.MAX_VALUE);
+                int value = ((ApiObject) parameterHandle).getTarget() instanceof lpr atom
+                        ? NativeValues.nativeChoice(atom, args)
+                        : args.integer("value", Integer.MIN_VALUE, Integer.MAX_VALUE);
                 yield () -> parameterHandle.setValue(value);
             }
             default -> {
@@ -2472,14 +2641,15 @@ final class ProjectAccess {
                 yield () -> parameter.setNormalized(value);
             }
         };
-        return edit(project, document, args, "Agent: Edit Device Parameter", () -> {
+        return () -> {
             change.run();
             return parameter.read();
-        });
+        };
     }
 
     private DeviceParameter parameter(ApiProject project, Arguments args) {
         String parameterId = args.string("parameter_id");
+        if (args.has("module_id")) return moduleParameter(project, args, parameterId);
         String kind = args.string("kind");
         Device device = findDevice(project, args);
         var plugin = hostedPlugin(device);
@@ -2502,14 +2672,30 @@ final class ProjectAccess {
             default -> throw Arguments.invalid("kind must be double, boolean or enum.");
         };
         if (handle == null) throw missing("parameter", parameterId);
-        Unit unit = null;
+        return new DeviceParameter(parameterId, kind, requestedUnit(kind, args), handle);
+    }
+
+    private static Unit requestedUnit(String kind, Arguments args) {
         if (kind.equals("double")) {
             String name = args.string("unit", "normalized");
-            if (!name.equals("normalized")) unit = unit(name);
-        } else if (args.has("unit")) {
-            throw Arguments.invalid("Only continuous parameters accept a unit.");
+            return name.equals("normalized") ? null : unit(name);
         }
-        return new DeviceParameter(parameterId, kind, unit, handle);
+        if (args.has("unit")) throw Arguments.invalid("Only continuous parameters accept a unit.");
+        return null;
+    }
+
+    /** A Grid module parameter of Polymer, Filter+, Sweep or a Grid device, addressed like a device parameter. */
+    private DeviceParameter moduleParameter(ApiProject project, Arguments args, String parameterId) {
+        var chains = chains(project, args);
+        if (!(chains.device(args.string("device_id")).model() instanceof utt model) || model.Qnz() == null) {
+            throw new RequestError("not_grid_device", "module_id requires a device with a Grid module canvas.");
+        }
+        var atom = gridPatch(model, chains).atom(args.string("module_id"), parameterId);
+        String kind = NativeValues.kind(atom);
+        if (args.has("kind") && !args.string("kind").equals(kind)) {
+            throw Arguments.invalid("The Grid parameter " + parameterId + " has kind " + kind + ".");
+        }
+        return new DeviceParameter(parameterId, kind, requestedUnit(kind, args), NativeValues.handle(atom));
     }
 
     private Object modulation(ApiProject project, CmH document, String method, Arguments args) {
@@ -2529,18 +2715,50 @@ final class ProjectAccess {
                 args.only("project_id", "track_id", "device_id", "modulator_name", "modulator_uuid");
                 yield edit(project, document, args, "Agent: Add Modulator", modulation.add(args));
             }
+            case "modulator_delete" -> {
+                args.only("project_id", "track_id", "device_id", "modulator_id");
+                yield edit(project, document, args, "Agent: Delete Modulator", modulation.deleteModulator(args));
+            }
+            case "modulator_parameters_get" -> {
+                args.only("project_id", "track_id", "device_id", "modulator_id");
+                var modulator = modulation.modulator(args.string("modulator_id"));
+                var parameters = new ArrayList<Object>();
+                for (var atom : NativeModulation.parameterAtoms(modulator)) {
+                    parameters.add(new DeviceParameter(NativeModulation.parameterId(atom), NativeValues.kind(atom), null,
+                            NativeValues.handle(atom)).read());
+                }
+                yield fields("track_id", args.string("track_id"), "device_id", device == null ? null : id(device.model()),
+                        "modulator_id", id(modulator), "name", modulator.qVz(), "parameters", parameters);
+            }
+            case "modulator_parameter_set" -> {
+                args.only("project_id", "track_id", "device_id", "modulator_id", "parameter_id", "unit", "value");
+                var modulator = modulation.modulator(args.string("modulator_id"));
+                var atom = NativeModulation.parameterAtom(modulator, args.string("parameter_id"));
+                if (atom.zFd()) throw Arguments.invalid("The modulator parameter is read-only.");
+                String kind = NativeValues.kind(atom);
+                var parameter = new DeviceParameter(NativeModulation.parameterId(atom), kind, requestedUnit(kind, args),
+                        NativeValues.handle(atom));
+                var write = writeParameter(parameter, args);
+                yield edit(project, document, args, "Agent: Edit Modulator Parameter", () -> {
+                    var result = (Map<String, Object>) write.get();
+                    result.put("modulator_id", id(modulator));
+                    return result;
+                });
+            }
             case "modulation_set" -> {
                 args.only("project_id", "track_id", "device_id", "modulator_id", "output_id",
-                        "target_device_id", "parameter_id", "mixer_parameter", "send_index", "depth");
+                        "target_device_id", "target_module_id", "parameter_id", "mixer_parameter", "send_index", "depth");
                 Parameter target;
+                PES address;
                 if (args.has("mixer_parameter")) {
-                    if (args.has("target_device_id") || args.has("parameter_id")) {
+                    if (args.has("target_device_id") || args.has("target_module_id") || args.has("parameter_id")) {
                         throw Arguments.invalid("Choose a mixer parameter or a device parameter.");
                     }
                     if (args.has("send_index") && !args.string("mixer_parameter").equals("send")) {
                         throw Arguments.invalid("send_index requires mixer_parameter send.");
                     }
                     target = mixerAutomation(entry.channel().mixer(), args);
+                    address = parameterAddress(target);
                 } else {
                     if (args.has("send_index")) throw Arguments.invalid("send_index requires mixer_parameter send.");
                     DeviceChains.Entry destination = args.has("target_device_id")
@@ -2549,11 +2767,24 @@ final class ProjectAccess {
                         throw Arguments.invalid("Choose a Bitwig-native target device.");
                     }
                     String parameterId = args.string("parameter_id");
-                    target = nativeDevice.getDoubleParameter(parameterId);
-                    if (target == null) throw missing("continuous parameter", parameterId);
+                    var grid = destination.model() instanceof utt model && model.Qnz() != null
+                            ? gridPatch(model, chains) : null;
+                    if (args.has("target_module_id")) {
+                        if (grid == null) throw Arguments.invalid("target_module_id requires a target device with Grid modules.");
+                        address = grid.address(args.string("target_module_id"), parameterId);
+                    } else {
+                        target = nativeDevice.getDoubleParameter(parameterId);
+                        if (target != null) {
+                            address = parameterAddress(target);
+                        } else {
+                            // Polymer, Filter+ and Sweep keep panel controls such as Cutoff in Grid modules.
+                            var match = grid == null ? null : grid.uniqueParameter(parameterId);
+                            if (match == null) throw missing("continuous parameter", parameterId);
+                            address = grid.address(grid.moduleId(match.getKey()), match.getValue().aH_());
+                        }
+                    }
                 }
-                yield edit(project, document, args, "Agent: Set Modulation Mapping",
-                        modulation.set(args, parameterAddress(target)));
+                yield edit(project, document, args, "Agent: Set Modulation Mapping", modulation.set(args, address));
             }
             case "modulation_delete" -> {
                 args.only("project_id", "track_id", "device_id", "route_id");
@@ -2575,7 +2806,7 @@ final class ProjectAccess {
             return fields("track_id", args.string("track_id"), "lanes", automation.list());
         }
         if (method.equals("automation_create_relative_route")) {
-            args.only("project_id", "track_id", "mixer_parameter", "send_index", "device_id",
+            args.only("project_id", "track_id", "mixer_parameter", "send_index", "device_id", "module_id",
                     "parameter_id", "kind", "mode");
             PES address = automationAddress(project, channel.mixer(), args);
             Object host = args.has("mixer_parameter") ? model.eNb() : address.neH().BBg(sgH.class);
@@ -2590,7 +2821,7 @@ final class ProjectAccess {
             case "automation_get_points" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
                     "clip_id", "scene_index", "mode", "offset", "limit");
             case "automation_set_point" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
-                    "clip_id", "scene_index", "mixer_parameter", "send_index", "device_id", "parameter_id",
+                    "clip_id", "scene_index", "mixer_parameter", "send_index", "device_id", "module_id", "parameter_id",
                     "kind", "mode", "beat", "value", "relative_value", "interpolation", "curve");
             case "automation_move_point" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
                     "clip_id", "scene_index", "mode", "point_id", "beat");
@@ -2914,8 +3145,23 @@ final class ProjectAccess {
                     : handle instanceof ApiPluginDeviceParameterAtom atom ? finite(atom.getValue())
                     : unit == null ? handle.getValue() : finite(((DoubleParameter) handle).getValue(unit));
             if (value instanceof Enum<?> enumeration) value = lower(enumeration);
-            return fields("parameter_id", id, "name", handle.getName(), "kind", kind,
+            var result = fields("parameter_id", id, "name", handle.getName(), "kind", kind,
                     "unit", normalized ? "normalized" : lower(unit), "value", value);
+            Object target = handle instanceof ApiObject wrapper ? wrapper.getTarget() : null;
+            switch (target) {
+                case xdh atom -> NativeValues.addContinuous(result, atom);
+                case lpr atom -> {
+                    NativeValues.addChoices(result, atom);
+                    result.put("value", value); // keep the API's value next to the native index
+                    var choices = (List<?>) result.get("choices");
+                    int index = atom.pKg().Gef(atom.byf());
+                    result.put("index", index < 0 ? null : index);
+                    if (index >= 0 && index < choices.size()) result.put("display", choices.get(index));
+                }
+                case cbF atom -> result.put("display", atom.dvk() ? "On" : "Off");
+                case null, default -> { }
+            }
+            return result;
         }
     }
 

@@ -3,7 +3,7 @@
   "mod": {
     "id": "agent-bridge",
     "name": "Project: Agent Bridge",
-    "version": "0.1.0-dev.65",
+    "version": "0.1.0-dev.67",
     "author": "Polarity",
     "description": "Read and edit the active Bitwig project from a local CLI or MCP client.",
     "area": "Project",

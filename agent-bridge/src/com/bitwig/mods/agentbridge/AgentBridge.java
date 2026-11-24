@@ -67,7 +67,7 @@ public final class AgentBridge {
                             PROJECT.bind(document);
                             PROJECT.verifyProject(args);
                             if (tabs) ProjectTabs.dispatch(PROJECT, tab, method, args, pending);
-                            else ProjectFiles.dispatch(tab, method, args, pending);
+                            else ProjectFiles.dispatch(PROJECT, tab, method, args, pending);
                         }
                         return;
                     }

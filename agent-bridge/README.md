@@ -131,7 +131,7 @@ python $agent --no-production-wiki mcp
 | Arrangement edits | Cue-defined sections, clip and automation positions, and the tempo map | Reorder cue-defined sections, move or duplicate sections, insert or remove time, apply an audio clip's tempo curve, and group edits into one Undo step |
 | Automation | Parameter lanes, free track points and absolute, additive or multiplicative clip curves | Create lanes and relative modulation routes, and set, move or delete points on native curves |
 | Scenes and slots | IDs, order, names and colors, plus slot contents, playback and stop button state | Add, edit, move, duplicate, delete and launch scenes, launch individual clips and set stop buttons |
-| Devices | Stock device catalog, ordered nested device chains and direct native parameters | Add layers, insert devices or load a local `.bwpreset` into a chain, move devices on the same track, and edit names, activation, bypass and supported parameters |
+| Devices | Stock device catalog, ordered nested device chains, direct native parameters with display text and enum choices, Grid-module panel controls of Polymer, Filter+ and Sweep, modulators and their parameters | Add layers, insert devices or load a local `.bwpreset` into a chain, move devices on the same track, edit names, activation, bypass and supported parameters, add, configure and delete modulators and map them to device, Grid-module or mixer parameters |
 | Grid | Stock module catalog, live modules, geometry, input and output ports, cables and scalar parameters, slot modules of Polymer, Filter+ and Sweep and their choices | Create Poly Grid, FX Grid or Note Grid, add, move or remove modules, rewire cables, set module parameters and switch the slot modules of Polymer, Filter+ and Sweep |
 | Modulators | Stock modulator catalog, installed modulators, outputs and parameter mappings | Add native modulators to tracks or devices and create, update or delete direct modulation mappings |
 
@@ -410,6 +410,25 @@ supported edits, including section, cue, scene, clip, note, track and automation
 Later operations see the changes made by earlier ones. If an operation fails,
 the bridge rolls back the batch and reports the failing operation.
 
+Device and modulation edits can be batched too: `device_add_native`,
+`device_update`, `device_parameter_set`, `modulator_add`, `modulator_delete`,
+`modulator_parameter_set`, `modulation_set`, `modulation_delete`,
+`native_sidechain_set` and `track_routing_set`. A string argument of the form
+`"$N.field"` is replaced with a field of operation N's result, with dots for
+nested fields and list indices (`"$1.outputs.0.id"`). This adds a modulator,
+maps it and sets a filter in one Undo step:
+
+```json
+{"project_id": "…", "label": "Pad Motion", "operations": [
+  {"tool": "modulator_add", "arguments": {"track_id": "…", "device_id": "<Polymer>", "modulator_name": "LFO"}},
+  {"tool": "modulator_parameter_set", "arguments": {"track_id": "…", "device_id": "<Polymer>",
+    "modulator_id": "$0.id", "parameter_id": "TIMEBASE", "value": "Quarter note"}},
+  {"tool": "modulation_set", "arguments": {"track_id": "…", "device_id": "<Polymer>",
+    "modulator_id": "$0.id", "target_module_id": "<filter module>", "parameter_id": "Cutoff Frequency", "depth": 0.2}},
+  {"tool": "device_parameter_set", "arguments": {"track_id": "…", "device_id": "<EQ-5>",
+    "parameter_id": "TYPE1", "kind": "enum", "value": "Low-shelf"}}]}
+```
+
 Use `project_history_get` to read the next Undo and Redo steps with their
 native labels and session IDs. Pass `expected_step_id` to `project_undo`
 or `project_redo` to target that exact step when successive edits have the
@@ -431,6 +450,25 @@ to follow a seek and subsequent playhead movement.
 Use `transport_set_loop` with `start_beat`, `end_beat` and/or `enabled`. A new
 start by itself keeps the loop length. The minimum range is 0.25 beats. All
 positions are zero-based quarter-note beats in the Arranger.
+
+Use `project_reload` to confirm that the saved file opens: it saves the
+project, closes its tab without Bitwig's save prompt and opens the same
+`.bwproject` again. The result has a new `project_id` and `tab_id`, the
+`previous_project_id`, `loaded_at`, `load_ms` and the file's modification
+time, so a fresh load from disk is unambiguous. The old `project_id` is then
+rejected. Pass `save: false` to discard unsaved changes and load the last saved
+state. If Bitwig crashes while opening, the call ends with `bridge_unavailable`
+or `timeout`; if it opens with a dialog, such as missing media, `ui_status`
+reports it.
+
+```json
+{"tool": "project_reload", "arguments": {"project_id": "…"}}
+→ {"reloaded": true, "saved": true, "project_id": "<new>", "previous_project_id": "<old>",
+   "tab_id": "…", "loaded_at": "2026-11-24T21:14:03Z", "load_ms": 2140, "path": "…\\Fathom Drift.bwproject"}
+```
+
+`project_close` closes the active tab the same way. It requires `save`: `true`
+saves to the existing file first, `false` discards unsaved changes.
 
 Use `project_list_tabs` to get each open tab's `tab_id`, title, saved path,
 selection state and audio-engine connection. `project_select_tab` uses Bitwig's
@@ -498,6 +536,58 @@ sample Peak and unweighted RMS in dBFS, the number of samples with magnitude
 above full scale, and mono or stereo integrated LUFS using
 [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I).
 Silent levels and gated loudness without a qualifying complete block are null.
+
+Every measurement also reports `true_peak_dbtp` per channel and for the track:
+the peak of a 4× oversampled signal through a 64-tap windowed-sinc
+interpolator, in the manner of BS.1770 Annex 2. It is never below the sample
+peak.
+
+Pass `render_dir` with an existing absolute folder to render on another drive,
+for example when the project drive or `C:` is nearly full. Set the environment
+variable `BITWIG_AGENT_RENDER_DIR` before starting Bitwig to change the default
+for every measurement. The status reports the `render_dir` that was used, and
+the hidden render folder is removed from it as described above.
+
+Optional measurements:
+
+| Argument | Result per track |
+| --- | --- |
+| `bands: "octave"` | Ten octave bands from 31.5 Hz to 16 kHz in `bands`, each with `rms_dbfs`, `relative_db` to the full-band RMS and `energy_share` |
+| `bands: [{"name": "kick body", "low_hz": 40, "high_hz": 90}, …]` | Up to 32 custom bands with fourth-order Butterworth edges |
+| `fundamental: true` or `{"min_hz": 30, "max_hz": 400}` | `fundamental` with `hz`, Bitwig note name (C3 = key 60), `key`, `cents` and `confidence`, estimated with YIN on the loudest frames |
+| `timeline: {"resolution_ms": 20}` | `timeline` with `rms_db` and `peak_db` series from the start of the range, at most 4000 points |
+
+For example, compare the kick body, the detector band and the bass per stem:
+
+```json
+{"tool": "project_analyze_audio", "arguments": {"project_id": "…", "mode": "stems",
+  "track_ids": ["<kick>", "<bass>"], "start_beat": 64, "end_beat": 80, "render_dir": "D:\\Renders",
+  "bands": [{"name": "sub", "low_hz": 30, "high_hz": 60}, {"name": "body", "low_hz": 60, "high_hz": 120},
+            {"name": "detector", "low_hz": 45, "high_hz": 390}], "fundamental": true}}
+```
+
+To see what an Audio Sidechain modulator does, pass `sidechain` with the ducked
+track, the host device (for example Tool) and the modulator. This requires
+`mode: "stems"`; the bridge adds the trigger track (the modulator's current
+sidechain source) and the ducked track to the render. The status then has a
+`sidechain` object with:
+
+| Field | Meaning |
+| --- | --- |
+| `detector_db` | Estimated detector curve: the trigger stem filtered with the detector's Low Cut and High Cut, rectified (Peak) or squared (RMS), and smoothed with Rise and Fall as one-pole time constants. Bitwig's internal detector is not exposed, so `detector_estimated` is `true`. |
+| `follower_rms_db` | Measured RMS of the ducked track's post-fader render |
+| `ducking_db` | `follower_rms_db` relative to its 95th-percentile level: the measured dip, which matches the gain reduction for sustained parts |
+| `onsets_seconds` | Trigger onsets from the detector curve |
+| `summary` | `trigger_count`, `max_ducking_db`, `median_ducking_at_trigger_db` and `median_recovery_ms` (onset until the dip is within 1 dB again) |
+
+All series start at `start_beat` and use `resolution_ms` (default 5 ms). The
+object also repeats the detector settings and the modulator's mappings.
+
+```json
+{"tool": "project_analyze_audio", "arguments": {"project_id": "…", "mode": "stems",
+  "track_ids": ["<pad>"], "start_beat": 32, "end_beat": 40,
+  "sidechain": {"track_id": "<pad>", "device_id": "<Tool>", "modulator_id": "<Audio Sidechain>", "resolution_ms": 5}}}
+```
 
 ## Recording and monitoring
 
@@ -593,6 +683,20 @@ Poll `project_export_status` with the returned `export_id` until it reports
 folder.
 
 ## Track structure and audio routing
+
+`track_routing_get` and `track_routing_set` list every possible input and
+output. Pass `verbose: false` for the current input, output and sends only.
+`routing_overview` lists every track's current output, its parent group and
+the expected destination (the immediate parent group, or Master for top-level
+tracks). `output_matches_parent` and `mismatch_count` flag tracks that bypass
+their group:
+
+```json
+{"tool": "routing_overview", "arguments": {"project_id": "…"}}
+→ {"master_track_id": "…", "mismatch_count": 1, "tracks": [{"track_id": "…", "name": "Chord Stab",
+   "parent_id": "<Music>", "output": {"route_id": "…", "name": "Master", "track_id": "<Master>"},
+   "expected_output_track_id": "<Music>", "output_matches_parent": false}, …]}
+```
 
 Use `track_move` with a zero-based final `destination_index`. Main tracks and
 returns each have their own sibling list. Omit `destination_group_id` to stay
@@ -773,7 +877,95 @@ mapping updates its depth. Use `modulation_delete` with the route ID to remove i
 Omit `device_id` to use the track's modulator grid. For a different target
 device in the source's native modulation scope, pass `target_device_id`.
 Supported modulation targets are continuous parameters exposed by
-Bitwig-native devices and the track mixer.
+Bitwig-native devices, Grid modules of those devices and the track mixer.
+
+### Device parameter values and enum choices
+
+`device_parameters` reports each native continuous control's normalized
+`value` together with Bitwig's `display` text, `native_unit`, `native_value`
+and the native range (`native_min`, `native_max`). Enums report the native
+`value`, its zero-based `index`, the `display` text and all `choices`, for
+example EQ-5 `TYPE1`, Delay-4 beat times, Delay+ `STEPS` and `UNIT`, or Reverb
+`SHAPE`. `device_parameter_set` accepts a choice label for an enum:
+
+```json
+{"tool": "device_parameter_set", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<EQ-5>",
+  "parameter_id": "TYPE1", "kind": "enum", "value": "Low-shelf"}}
+```
+
+### Panel controls of Polymer, Filter+ and Sweep
+
+These devices are Grids internally. Their Cutoff, Resonance, Drive, envelope
+and oscillator controls belong to Grid modules, so their direct
+`parameters` only contain controls such as Output, Pitch and Timebase. For
+these devices, `device_parameters` also returns `module_parameters`, grouped by
+`module_id` and module name, in the same format as `grid_get`. Pass
+`include_modules: true` to get them for Poly Grid or FX Grid too.
+
+Address a module control with `module_id` and its parameter ID. This works with
+`device_parameter_get`, `device_parameter_set`, the automation tools and, as
+`target_module_id`, with `modulation_set`. `kind` can be omitted. Continuous
+values accept a `unit`:
+
+```json
+{"tool": "device_parameter_set", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Filter+>",
+  "module_id": "<filter module>", "parameter_id": "Cutoff Frequency", "value": 800, "unit": "hertz"}}
+{"tool": "automation_set_point", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "module_id": "<filter module>", "parameter_id": "Cutoff Frequency", "beat": 32, "value": 0.4}}
+```
+
+### Native modulators on Grid modules
+
+A native modulator on Polymer, Filter+ or Sweep can modulate a control inside
+the device's Grid, as when dragging it onto a Polymer knob in the UI. Pass
+`target_module_id` with a parameter ID from `grid_get` or `module_parameters`.
+If only one module of the target device exposes the requested ID or display
+name, `modulation_set` resolves it without `target_module_id`. If several do
+and exactly one of them sits in a panel slot, the slot module wins, so
+`Cutoff Frequency` on a default Polymer targets the filter slot (Low-pass MG)
+rather than its fixed High-pass. Otherwise the error lists the candidate
+modules. No Grid modules are added, so the
+device keeps its fixed layout.
+
+```json
+{"tool": "modulator_add", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "modulator_name": "Random"}}
+{"tool": "modulation_set", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "modulator_id": "<Random>", "target_module_id": "<filter module>", "parameter_id": "Cutoff Frequency", "depth": 0.3}}
+```
+
+The route then appears in `modulator_list` with `target_module_id` and in
+`grid_get.modulation_routes` with `source_modulator_id`. The same mapping is
+available inside `grid_edit` as `set_modulation` with `source_modulator_id`.
+Each mapping is one Undo step.
+
+### Modulator parameters and removal
+
+`modulator_parameters_get` lists a modulator's parameters, for example LFO
+Rate, Timebase, Shape, Phase and Retrigger, or Random Rate, Smooth, trigger
+mode and polarity. Each entry has `parameter_id`, `kind`, the normalized
+`value`, `display`, `native_unit` and `native_value`, and `choices` for enums.
+`modulator_parameter_set` writes one parameter in one Undo step. Use a
+normalized value, a value with `unit`, a choice label or a Boolean.
+`parameter_id` may also be the display name. Random's `RATE` has no native
+unit, so set it normalized and choose its scale with `TIMEBASE` (Hertz, a note
+value, or Hold).
+
+```json
+{"tool": "modulator_parameter_set", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "modulator_id": "<Random>", "parameter_id": "TIMEBASE", "value": "8th note"}}
+{"tool": "modulator_parameter_set", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "modulator_id": "<Random>", "parameter_id": "RATE", "value": 0.4}}
+```
+
+`modulator_delete` removes a modulator together with all of its mappings in one
+Undo step and reports `removed_route_count`. `modulation_delete` removes a
+single mapping and keeps the modulator.
+
+```json
+{"tool": "modulator_delete", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "modulator_id": "<LFO>"}}
+```
 
 ### Hosted plug-ins
 
@@ -828,6 +1020,11 @@ Use a detector-only request to retain the current source. Including both
 For volume ducking, put Audio Sidechain on Tool, select the trigger track's
 Pre Fader or Post Fader tap, and tune the detector for that signal. Use
 `modulation_set` with negative depth to map the output to Tool's `VOLUME`.
+Measure the resulting dips with the `sidechain` option of
+`project_analyze_audio` (see [Mix analysis](#mix-analysis)).
+
+Pass `verbose: false` to `native_sidechain_get` or `native_sidechain_set` to
+omit the list of eligible sources and keep only each input's current route.
 
 ## Grid patches
 
@@ -835,7 +1032,12 @@ Use `grid_module_catalog` to find stock module UUIDs. Use `grid_get` with a trac
 ID and a device ID from `device_chain_list` to read a live patch, including
 patches loaded from projects or presets. It returns module positions and sizes
 in Grid cells, port IDs, signal cables, editable scalar parameters and
-modulation routes. Modules such as Modulator Out expose a list of
+modulation routes. Each continuous parameter has the normalized `value`,
+Bitwig's `display` text (for example `1.20 kHz`, `100 %` or `350 ms`), and its
+value in the native display unit as `native_value` with `native_unit`,
+`native_min` and `native_max`. Enums have `choices` and `display`. Routes
+from the device's own native modulators into its modules carry
+`source_modulator_id` instead of `source_module_id`. Modules such as Modulator Out expose a list of
 `modulation_outputs`, and `modulation_routes` identifies each source output,
 target parameter and normalized depth.
 Sampler modules also report their resource mode and the local file and audio
@@ -857,15 +1059,25 @@ inside `grid_create`.
 | `remove_module` | `module_id`. Bitwig's native deletion can connect neighboring modules automatically. |
 | `connect` | `from` output and `to` input. Each has `module_id` and `port_id`. Set `replace: true` to replace an occupied input. |
 | `disconnect` | `to` with the destination `module_id` and `port_id` |
-| `set_parameter` | `module_id`, `parameter_id` and `value`. Use 0–1 for continuous controls, a Boolean for switches or a zero-based index from `choices`. |
-| `set_modulation` | `source_module_id`, `parameter_id`, signed normalized `depth` from −1 to 1, and one of `target_module_id` or `target_device_id`. Pass `output_id` when the source has several modulation outputs. |
+| `set_parameter` | `module_id`, `parameter_id` and `value`. Use 0–1 for continuous controls, a Boolean for switches, or a zero-based index or label from `choices`. With `unit` (`hertz`, `milliseconds`, `seconds`, `percent`, `semitones`, `decibel` and the other units of the extension API), `value` is in that unit; values outside the native range are rejected. |
+| `set_modulation` | `source_module_id` (a Grid module) or `source_modulator_id` (a native modulator of this device), `parameter_id`, signed normalized `depth` from −1 to 1, and one of `target_module_id` or `target_device_id`. Pass `output_id` when the source has several modulation outputs. |
 | `delete_modulation` | `route_id` from `modulation_routes`. |
 | `set_sample` | `module_id` and an absolute local audio file `path`. Replaces the Grid Sampler's resource with one sample. |
 | `clear_sample` | `module_id`. Removes the Grid Sampler's current resource. |
 
 Use an alias in a module ID field to reference a module added earlier in the same
 call. The response includes the updated graph and the surviving aliases in
-`module_ids`. After undoing a deletion or reopening the project, re-read the
+`module_ids`. A full Polymer graph is large. Pass `response: "changed"` for only
+the modules, cables and routes that the operations touched, or
+`response: "summary"` for counts and the changed module and route IDs. Removed
+modules are listed in `removed_module_ids`.
+
+```json
+{"tool": "grid_edit", "arguments": {"project_id": "…", "track_id": "…", "device_id": "<Polymer>",
+  "response": "changed", "operations": [
+    {"op": "set_parameter", "module_id": "<filter module>", "parameter_id": "Cutoff Frequency", "value": 650, "unit": "hertz"},
+    {"op": "set_parameter", "module_id": "<amp envelope>", "parameter_id": "Decay", "value": 180, "unit": "milliseconds"}]}}
+``` After undoing a deletion or reopening the project, re-read the
 patch to get its current module IDs. Save with the existing project tools.
 For a portable preset, use `device_save_preset` with `embed_external`.
 Use continuous module parameter IDs from `grid_get`, or native device
@@ -1041,6 +1253,18 @@ The audio event test uses MCP in the Arranger and Launcher to check source
 alignment, geometry, fades, gain and warp edits. It verifies one-step Undo,
 rollback, overlapping-target rejection and the graph of audio events after
 saving and reopening.
+
+The modulator test (`--modulator-grid-only`) adds a fresh Polymer and checks
+its module parameters, display values and unit writes, compact Grid replies,
+Random on the filter Cutoff via `target_module_id` and via the display name,
+the Random Rate, enum choice labels, a Grid-module mapping from
+`grid_edit`, modulator deletion with Undo and Redo, a batch with result
+references, EQ-5 enum choices and the compact routing tools. It saves, calls
+`project_reload` and confirms the new project ID, the absence of blocking
+dialogs, and the mapping, depth and Rate by readback. It then renders the Polymer
+and a trigger track with an Audio Sidechain on Tool in a custom `render_dir`
+and checks true peak, octave bands, the fundamental, the timeline and the
+measured ducking, and closes the project with `project_close`.
 
 Run [test/live_smoke.py](test/live_smoke.py) with `--client <script>`,
 `--endpoint <endpoint.json>` and `--out <existing directory>`. It creates its own

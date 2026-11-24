@@ -106,7 +106,7 @@ final class ProjectTabs {
         return result;
     }
 
-    private static String id(aCG tab) {
+    static String id(aCG tab) {
         return IDS.computeIfAbsent(tab, ignored -> UUID.randomUUID().toString());
     }
 }
