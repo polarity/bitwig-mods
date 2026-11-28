@@ -77,6 +77,10 @@ def check_dialog_content(jdk_bin, package):
     if not re.search(r"boolean iO_\(\);\s+Code:\s+0: iconst_1\s+1: ireturn", stack):
         raise AssertionError("The graph container must opt into painting its black background")
     print("MULTI_BUS_EQ_DIALOG_CONTENT_OK checks=10", flush=True)
+    tick = method_instructions(bytecode, "tick")
+    if re.search(r"// Method (?:[\w/$]+\.)?(?:refresh|discover|buses|equalizers):", tick):
+        raise AssertionError("The editor timer must not trigger periodic device discovery")
+    print("MULTI_BUS_EQ_NO_TIMER_DISCOVERY_OK", flush=True)
     for operation in ("createNativeDevice", "addDevice", "removeDevice"):
         if re.search(r"[./]" + operation + r":", selection):
             raise AssertionError("EQ selection must not alter the device chain: " + operation)

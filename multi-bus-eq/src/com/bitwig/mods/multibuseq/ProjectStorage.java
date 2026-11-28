@@ -45,6 +45,7 @@ final class ProjectStorage {
         }
         project.cfM(property, project, value); // record the old value and mark the project changed
         String before = cell.value; cell.value = value;
+        cell.rates.restore(value);
         cell.listeners.fireValueChanged(property.cfM(project), value, before);
         InverseLinks.changed(project);
     }
@@ -63,7 +64,8 @@ final class ProjectStorage {
         if (cell.runtime == null) cell.runtime = new InverseLinks.Runtime(project);
         return cell.runtime;
     }
-    private static final class Cell { String value = ""; final eOU listeners = new eOU(); InverseLinks.Runtime runtime; }
+    static AnalyzerRates analyzerRates(g2L project) { return cell(project).rates; }
+    private static final class Cell { String value = ""; final eOU listeners = new eOU(); final AnalyzerRates rates = new AnalyzerRates(); InverseLinks.Runtime runtime; }
     private static final class Fields {
         @AddField(target = g2L.class, name = "multi_bus_eq$data", type = Object.class)
         static final VarHandle DATA = handle();

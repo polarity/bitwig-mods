@@ -12,7 +12,7 @@ final class FlatButton extends dAa {
     private static final iok INK = iok.cfM(230, 232, 232), MUTED = iok.cfM(141, 147, 149);
     private String caption, detail;
     private iok stripe;
-    private boolean selected;
+    private boolean selected, dropdown;
 
     FlatButton(String caption, Runnable action) {
         this.caption = caption;
@@ -20,14 +20,19 @@ final class FlatButton extends dAa {
         H_();
         a_(GraphSize.FILL);
         MRY(new Sxr(25));
+        E3(0.5f);
         Hnt(action);
     }
     void caption(String next) {
         if (!caption.equals(next)) { caption = next; jbi(); }
     }
+    void dropdown() { dropdown = true; }
     void row(iok color, String secondLine) {
         stripe = color; detail = secondLine;
         MRY(new Sxr(detail == null ? 30 : 41));
+    }
+    void stripe(iok color) {
+        if (!color.equals(stripe)) { stripe = color; jbi(); }
     }
     void selected(boolean value) {
         if (value != selected) { selected = value; jbi(); }
@@ -43,7 +48,14 @@ final class FlatButton extends dAa {
         var font = kI_().cfM(MrC(), this);
         g.cfM(font);
         long x = eLY(9), room = Sxo() - x - eLY(5);
-        double baseline = (yiX() + font.cfM().cfM()) / 2;
+        if (dropdown) {
+            double right = Sxo() - eLY(8), mid = yiX() / 2.0;
+            g.Hnt(enabled ? INK : MUTED);
+            g.nVd(); g.MRY(right - eLY(7), mid - eLY(1)); g.cfM(right, mid - eLY(1));
+            g.cfM(right - eLY(3), mid + eLY(3)); g.wGc();
+            room -= eLY(15);
+        }
+        double baseline = (yiX() + font.cfM().cfM() - font.cfM().MRY()) / 2;
         g.cfM(x, baseline - (detail == null ? 0 : eLY(7)), fit(font, caption, room), enabled ? INK : MUTED);
         if (detail != null) g.cfM(x, baseline + eLY(8), fit(font, detail, room), MUTED);
     }
