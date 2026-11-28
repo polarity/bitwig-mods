@@ -33,6 +33,7 @@ pop-up browser.
 | [Devices: Lock States](lock-states/README.md) | Project-saved native-device states with note assignments, note labels, flexible chain recall and shared parent ownership. [Release 0.1.0](https://github.com/polarity/bitwig-mods/releases/tag/lock-states-v0.1.0). |
 | [Project: Agent Bridge](agent-bridge/README.md) | Local CLI and MCP tools for reading and editing the active project. Tester build for Windows and Bitwig Studio 6.1.7. |
 | [Tutorial Log](grid-tutorial-log/README.md) | Live project journal with timestamped track, clip, note, device, transport loop and Grid edits stored alongside the project. |
+| [Mixer: Multi Bus EQ](multi-bus-eq/README.md) | Development candidate: select existing project EQ-5s, edit through tabs, compare colored spectra and create inverse pairs. Dev.7 live checks cover inverse edits, Undo/Redo and saved pair recall. |
 
 ## Install
 

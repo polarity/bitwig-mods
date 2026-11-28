@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "multi-bus-eq",
+    "name": "Mixer: Multi Bus EQ",
+    "area": "Mixer",
+    "version": "0.1.0-dev.14",
+    "author": "Polarity",
+    "description": "Select project EQ-5 devices from a scrollable list, adjust output and bypass, compare colored spectra and manage inverse pairs.",
+    "documentation": "readme"
+  },
+  "built_against": {"bitwig_version": "6.1.4", "platform": "windows", "architecture": "x64"},
+  "resources": {
+    "readme": {"kind": "file", "path": "README.md", "media_type": "text/markdown"},
+    "license": {"kind": "file", "path": "LICENSE", "media_type": "text/plain"}
+  },
+  "requires": [{"id": "action-menu-composition-framework", "min_version": "0.9.0-dev.4"}],
+  "registrations": [{"id": "actions", "consumer": "action-menu-composition-framework", "descriptor": "actions.properties", "jar": "helper.jar"}]
+}

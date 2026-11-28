@@ -23,6 +23,11 @@ WIDGET_CHILD_REMOVERS = {
 
 
 def preflight(mod, bitwig_version, package, *, jdk_bin=None, bitwig_bin=None, modkit_jar=None, compile_jar=None, patchbay_release=None):
+    if mod == "multi-bus-eq":
+        from test_multi_bus_eq import run_tests
+        run_tests(jdk_bin, bitwig_bin, package)
+        print("PREFLIGHT_OK multi-bus-eq: project identity and recall regressions", flush=True)
+        return
     if mod == "lock-states":
         if jdk_bin is None or bitwig_bin is None or modkit_jar is None or patchbay_release is None:
             raise SystemExit("PREFLIGHT_FAILED lock-states: JDK, Bitwig libraries, mod kit and released Patchbay loader are required")
@@ -75,7 +80,7 @@ def main():
                         help="Use a released dependency ZIP outside the bundled frameworks")
     parser.add_argument(
         "--mod", choices=(*PIANO_ROLL_MODS, "repitch-transpose", "popup-live-preview", "note-intervals", "chord-tools",
-                          "external-audio-editor", "lock-states", "scalpel-stems", "agent-bridge", "grid-tutorial-log")
+                          "external-audio-editor", "lock-states", "scalpel-stems", "agent-bridge", "grid-tutorial-log", "multi-bus-eq")
     )
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent

@@ -8,6 +8,10 @@ Purpose: Shorten the path from an idea to a hook that works in Bitwig. The [Patc
 
 - [Prove that a hook runs before building on it](#prove-that-a-hook-runs-before-building-on-it)
 - [Reach method arguments with REPLACE_CALL](#reach-method-arguments-with-replace_call)
+- [Keep property hooks on the owning schema](#keep-property-hooks-on-the-owning-schema)
+- [Disambiguate native dialog overloads](#disambiguate-native-dialog-overloads)
+- [Grow native graphs and overlay live spectra](#grow-native-graphs-and-overlay-live-spectra)
+- [Separate device selection from device creation](#separate-device-selection-from-device-creation)
 - [Read Bitwig's code from the JAR](#read-bitwigs-code-from-the-jar)
 - [Inspector widgets the framework lacks](#inspector-widgets-the-framework-lacks)
 - [Draw text inside notes](#draw-text-inside-notes)
@@ -52,6 +56,113 @@ Use `REPLACE_CALL` hooks on calls inside the method instead. Each hook receives 
 3. A hook on the last suitable call does the work and clears the stored values.
 
 Each hook makes the original call itself and returns its result. [NoteLabels.java](../lock-states/src/com/bitwig/mods/lockstates/NoteLabels.java) and the three `note-state-*` hooks in [LockStates.java](../lock-states/src/com/bitwig/mods/lockstates/LockStates.java) show the pattern. Static fields are enough when the method runs on one thread and does not re-enter, as painting does. Wrap the work in a `try`/`catch` so a failure never reaches Bitwig's code.
+
+## Keep property hooks on the owning schema
+
+Multi Bus EQ dev.1 and Lock States 0.1.0 both replaced virtual calls inside
+Bitwig's shared string descriptor (`dfg` in the Windows 6.1.4 SDK). Each passed
+offline preparation alone, but loading both stopped with `Unsafe REPLACE_INVOKE
+overlap`. Patchbay 0.36.0-dev.17 cannot safely compose those virtual-call
+replacements, even when the helpers check disjoint object types and field IDs.
+
+Multi Bus EQ dev.2 intercepts the six string access/listener bridges on the
+project schema (`Ljp`) instead. Ordinary fields still call the original typed
+project dispatch. The custom field ID and serialized connection format stay
+unchanged; Lock States keeps its existing device storage hooks.
+
+Check combinations as well as individual packages. Multi Bus EQ's build guards
+against returning its storage hooks to the shared descriptor.
+`tools/check_multi_bus_eq.py --companion-package <lock-states.zip>` prepares
+the two mods together; `--selection-from <Patchbay session.json>` copies the
+exact installed `mod_ids` into an isolated test before substituting the new ZIP.
+For dev.2, the Lock States combination passed on the Windows 6.1.4 reference
+and the user's complete 45-mod selection passed on Windows 6.1.7. The normal
+Bitwig start also succeeded with the installed dev.2 package. These startup
+checks do not establish EQ GUI, audio or project-recall acceptance.
+
+## Disambiguate native dialog overloads
+
+On the Windows 6.1.4 reference, `dtX.IwV(dve)` attaches the dialog content,
+but `dtX.IwV(dWb)` creates a Hide button in the supplied layout box. Passing
+a `dWb` directly selects the latter at compile time. Multi Bus EQ dev.2 therefore
+opened an empty floating window and showed only its header when docked.
+
+Use `IwV((dve) root)` when the content is a layout box. The packaged-bytecode
+check in `tools/test_multi_bus_eq.py` rejects the dev.2 call and requires the
+content overload in dev.3 and later. Preparation alone cannot catch a valid but
+incorrect overload; verify the displayed content in the host too.
+
+For a manually positioned stack of native panels, use a generic container
+(`dWc`), not a row/column (`dWb`) with its layout overridden. The latter's
+mouse hit testing searches a sorted child cache populated by its own layout.
+Skipping that layout can leave a visible graph whose band handles receive no
+mouse events. Multi Bus EQ dev.4 uses generic bounds-based hit testing and
+invalidates layout when the active panel changes. Its package check also
+guards the stack's native superclass.
+
+## Grow native graphs and overlay live spectra
+
+Native widget bounds (`dve.cfM(x, y, width, height)`) use device pixels. In a
+custom container layout, pass `Sxo()` and `yiX()` to its children. `pvS()` and
+`ASH()` convert to logical units and shrink the child again on HiDPI displays.
+Multi Bus EQ dev.5 also gives the fresh graph, spectrum and their ancestors
+flexible minimum/maximum size policies; changing only the outer container
+leaves the stock device panel at its natural size. The package regression
+checks the stack's pixel getters and rejects the logical getters.
+
+The EQ-5 spectrum (`aTs` in the 6.1.4 reference) is a sibling of its combined
+response plot (`aOV`), so discover it from the fresh device panel, not from the
+plot. For background views, hold a balanced request on each distinct native
+FFT readout (`WIj.iCS().cfM()` / `FzB()`); an offscreen widget's ordinary
+visibility lifecycle does not keep its FFT running. Release the mod's requests
+when disabled or closed, independently of the native widget's own requests.
+Recheck the bound readouts after panel attachment and engine changes. Use the
+visible panel's native spectrum sampler for all devices' FFT bins and translate
+its coordinates to the sibling response plot. An offscreen panel may have stale
+bounds after tab switches or resizing.
+
+Suppress native spectrum paint only for views constructed by the mod when
+drawing colored overlays yourself. Ordinary Bitwig EQ views must retain their
+native analyzer paint and lifecycle.
+
+## Separate device selection from device creation
+
+Multi Bus EQ dev.1–5 treated a selected track with no explicit device choice as
+an instruction to create EQ-5. A user trying to connect an existing EQ could
+therefore append another device on every Connect. Dev.6 enumerates existing
+EQ-5 instances and toggles bindings by device UUID, with no creation path in the
+selection action. Track UUIDs remain metadata rather than uniqueness keys, so
+multiple EQs on one track get independent tabs. Format 2 adds disjoint inverse
+pairs and reads format 1 projects by their exact existing device identities.
+
+For inverse filter validation, use the native `xtr` constants, not guessed
+integer values: Bell is `fJR`, Low-shelf `nVd`, High-shelf `ucQ`, and Notch `iHb`
+on the 6.1.4 reference. Their parameter IDs are not their enum ordinals. The
+native contract tests check the supported/rejected types.
+
+Resolve EQ parameters with `AxS.MRY("CONTENTS/" + id)`. The shorter IDs reported
+by the Agent Bridge UI are not native preset paths; passing `ENABLE1` directly
+returns no atom and prevents inverse pairing.
+
+Native history restores both devices. Parameter listeners must skip callbacks
+while `project.KiO().iCS()` is true (`dgR.GwM()` on Windows 6.1.7); otherwise
+Undo of the initial copy mirrors the partner's intermediate old values back
+into the source. Keep ordinary source/partner edits in the source's native
+transaction so a complete drag remains one Undo step.
+
+Project property deserialization can flush end-of-event tasks before the track
+tree exists. Queueing with `asyncExec` can also execute during loading. Schedule
+restored pair listeners after native object-manager attachment
+(`g2L.cfM(Rzi)`), and skip refresh while `spd()` or `ULc()` is null. Track-tree
+initialization alone is too early for owned device references. Test edits after
+reopening a saved project before opening the editor: the editor's own refresh
+can hide a failed document initialization.
+
+For read-only text, use a painting `dve` with `MJ()` / `UZr()` implementations.
+Structural `dWc` containers skip their own paint unless `iO_()` returns true;
+this also applies to the black graph background. A fixed 1.5 multiplier on the
+graph's scaled container can clip the expanded native view; use the normal 1.0
+content scale and let the window's DPI scaling apply.
 
 ## Read Bitwig's code from the JAR
 
