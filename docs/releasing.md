@@ -57,6 +57,23 @@ MCP server under `client/`. See the [Agent Bridge setup and live smoke test](../
 For Tutorial Log, pass `--mod grid-tutorial-log` and use stock Windows Bitwig
 6.1.7 with Patchbay 0.36.0-dev.16. See the [recorder setup and output](../grid-tutorial-log/README.md).
 
+### Multi Bus EQ
+
+Build with `--mod multi-bus-eq`, the Windows Bitwig 6.1.4 SDK reference and
+Patchbay 0.36.0-dev.17 (Actions and Menus 0.9.0-dev.4). The build runs the
+connection identity/recall tests and imports/prepares the package offline.
+Run `tools/check_multi_bus_eq.py` with the package, SDK reference, matching
+map directory and a fresh `--out` plus `--native-contracts` to check actual
+project-schema registration and the native neutral response kernel.
+Use `--companion-package <lock-states.zip>` for the shared-storage regression,
+or `--selection-from <Patchbay session.json>` to include the exact enabled
+installed mod set. The latter copies those package folders into the isolated
+check and substitutes the new Multi Bus EQ ZIP; it does not alter the install.
+Use `tools/check_package.py` separately against the target Windows 6.1.7
+JAR whose checksum matches its map pack. Both checks are offline; native
+panel interaction, project reopening, Undo/Redo and audio acceptance require the mod's
+[host checklist](../multi-bus-eq/README.md#validation).
+
 ### Scalpel Stem Separation
 
 Use `--mod scalpel-stems` with stock Windows Bitwig 6.1.4, JDK 25.0.4.1 and
