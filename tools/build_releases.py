@@ -26,7 +26,7 @@ def preflight(mod, bitwig_version, package, *, jdk_bin=None, bitwig_bin=None, mo
     if mod == "multi-bus-eq":
         from test_multi_bus_eq import run_tests
         run_tests(jdk_bin, bitwig_bin, package)
-        print("PREFLIGHT_OK multi-bus-eq: project identity and recall regressions", flush=True)
+        print("PREFLIGHT_OK multi-bus-eq: project identity, storage hooks, dialog layout and device selection", flush=True)
         return
     if mod == "lock-states":
         if jdk_bin is None or bitwig_bin is None or modkit_jar is None or patchbay_release is None:
