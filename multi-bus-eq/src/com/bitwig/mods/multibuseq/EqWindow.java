@@ -7,6 +7,7 @@ import bitwig.obf.dnF; // padded, painted panel
 import bitwig.obf.eeY;
 import bitwig.obf.dSK; // scroll view
 import bitwig.obf.dWb; // row/column
+import bitwig.obf.dNv; // standalone display preference knob
 import bitwig.obf.dWc; // generic bounds-based container
 import bitwig.obf.dWh; // channel color strip
 import bitwig.obf.dns; // native property binding
@@ -31,9 +32,12 @@ import com.bitwig.ramona.core.uzc;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 import java.util.TimerTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Project-wide selection of existing EQ-5 devices with Bitwig's own band gestures. */
 final class EqWindow extends dtX implements aDn {
@@ -49,18 +53,25 @@ final class EqWindow extends dtX implements aDn {
     private final PlainText listTitle = new PlainText("Connected EQs");
     private final Map<UUID, FlatButton> rows = new HashMap<>();
     private FlatButton manage, links, bypassControl;
+    private final AnalyzerControls analyzerControls;
+    private double backgroundDim;
     private PlainText outputText, deviceText;
     private com.bitwig.flt.control_surface.values.RangedValueTarget outputValue, partnerValue;
     private String deviceCaption, partnerCaption;
+    private double lastOutput, lastPartnerOutput;
     private final PanelStack stack = new PanelStack();
     private final Map<UUID, NativeCurves.Source> sources = new HashMap<>();
     private final Map<UUID, String> unavailable = new HashMap<>();
     private final Map<UUID, Choice> catalog = new LinkedHashMap<>();
+    private List<UUID> trackOrder = List.of();
+    private final HashSet<UUID> checked = new HashSet<>();
     private final PlainText status = new PlainText("");
     private TimerTask timer;
+    private final AtomicBoolean tickPending = new AtomicBoolean();
     private UUID active; // device UUID: several EQs on one track are independent
     private String fingerprint = "", message = "";
-    private int ticks;
+    private String lastOverlayError, lastLinkError;
+    private long lastSourceRefresh;
     private boolean disposed, refreshQueued;
     private final foz storageChanged = ignored -> queueRefresh();
 
@@ -69,6 +80,22 @@ final class EqWindow extends dtX implements aDn {
         zqN(); ((uzc) Txc()).setValue("Multi Bus EQ");
         var toolbar = dWb.IwV(6);
         toolbar.cfM(new PlainText("Multi Bus EQ", true), 1);
+        var settings = MultiBusEq.MOD.settings();
+        backgroundDim = Math.max(0, Math.min(100, settings.getInt("display.backgroundDim", 25))) / 100.0;
+        var dimLabel = new PlainText("Dim  " + Math.round(backgroundDim * 100) + "%");
+        dimLabel.a_(new Sxr(62));
+        var dim = dNv.LzO();
+        dim.a_(new Sxr(28)); dim.MRY(new Sxr(28)); dim.E3(0.5f);
+        dim.z3I("Dim background spectra: 0% equally bright, 100% hidden");
+        dim.hbP(backgroundDim);
+        dim.dEI(event -> {
+            backgroundDim = dim.iSl();
+            dimLabel.text("Dim  " + Math.round(backgroundDim * 100) + "%");
+            NativeCurves.backgroundLevel(sources.get(active), (float) (1 - backgroundDim));
+        });
+        dim.SQN(event -> settings.putInt("display.backgroundDim", (int) Math.round(backgroundDim * 100)));
+        toolbar.HL(dimLabel); toolbar.HL(dim);
+        analyzerControls = new AnalyzerControls(model, toolbar, this::safe);
         manage = button("EQs…", () -> show(page == Page.EQS ? Page.EDITOR : Page.EQS));
         links = button("Inverse Links…", () -> show(page == Page.LINKS ? Page.EDITOR : Page.LINKS));
         manage.a_(new Sxr(76)); links.a_(new Sxr(107));
@@ -85,14 +112,28 @@ final class EqWindow extends dtX implements aDn {
         root.cfM(new Workspace(rail, editor), 1); root.HL(status);
         IwV((dve) card(root, 5, 33, 35, 37)); // select the content overload
         UNj(PEn().ycx()); vpw(false); Grk(true); H_();
-        ProjectStorage.listen(project, storageChanged, true); InverseLinks.refresh(project); refresh();
-        timer = dpN.TVZ().cfM(() -> dpN.TVZ().asyncExec(() -> {
+        ProjectStorage.listen(project, storageChanged, true); refresh();
+        timer = dpN.TVZ().cfM(() -> {
+            if (tickPending.compareAndSet(false, true)) dpN.TVZ().asyncExec(this::tick);
+        }, 16, 16);
+    }
+    private void tick() {
+        try {
             if (disposed) return;
-            if (++ticks % 5 == 0) refresh();
-            if (page == Page.EDITOR && sources.containsKey(active)) {
-                updateControls(); sources.get(active).plot().jbi();
+            analyzerControls.preview();
+            long now = System.nanoTime();
+            if (now - lastSourceRefresh >= 500_000_000L) {
+                lastSourceRefresh = now;
+                refreshSources();
             }
-        }), 100, 100);
+            if (page == Page.EDITOR && sources.containsKey(active)) {
+                updateControls();
+                var source = sources.get(active);
+                if (NativeCurves.hasOverlays(source)) source.plot().jbi();
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            reportRefreshError(failure);
+        } finally { tickPending.set(false); }
     }
     private void queueRefresh() {
         if (disposed || refreshQueued) return;
@@ -109,7 +150,11 @@ final class EqWindow extends dtX implements aDn {
     }
     private void show(Page next) {
         page = next; linkSource = null;
-        rebuildBody(); bindCurves(model.connections());
+        if (next == Page.EQS) {
+            discover(model.connections(), true);
+            fingerprint = "";
+            refresh();
+        } else { rebuildBody(); bindCurves(model.connections()); }
     }
     private void safe(Runnable action) {
         if (disposed) return;
@@ -119,21 +164,37 @@ final class EqWindow extends dtX implements aDn {
             status.text(message); MultiBusEq.MOD.log("Multi Bus EQ action failed", failure);
         }
     }
+    private void discover(Connections connections, boolean all) {
+        catalog.clear();
+        checked.clear();
+        for (var entry : connections.entries()) checked.add(entry.device());
+        if (all || !checked.isEmpty()) {
+            var buses = model.buses();
+            trackOrder = buses.stream().map(NativeModel.Bus::id).toList();
+            if (all) for (var bus : buses) remember(bus, model.equalizers(bus));
+            else model.restore(buses, connections.entries(), this::remember);
+        }
+    }
+    private void remember(NativeModel.Bus bus, List<NativeModel.Equalizer> eqs) {
+        int index = 0;
+        for (var eq : eqs) catalog.put(eq.id(), new Choice(bus, eq, ++index));
+    }
     private void refresh() {
         if (disposed) return;
         try {
-            var buses = model.buses();
-            var connections = model.connections().inProjectOrder(buses.stream().map(NativeModel.Bus::id).toList());
-            StringBuilder key = new StringBuilder(connections.encode()); catalog.clear();
-            for (var bus : buses) {
-                int index = 0;
-                for (var eq : model.equalizers(bus)) {
-                    var choice = new Choice(bus, eq, ++index); catalog.put(eq.id(), choice);
-                    key.append(eq.id()).append(System.identityHashCode(eq.model())).append(choice.label()).append(bus.color());
+            var saved = model.connections();
+            if (saved.entries().stream().anyMatch(e -> !catalog.containsKey(e.device()) && !checked.contains(e.device())))
+                discover(saved, page == Page.EQS);
+            var connections = saved.inProjectOrder(trackOrder);
+            StringBuilder key = new StringBuilder(connections.encode());
+            var available = new LinkedHashMap<UUID, Choice>();
+            for (var entry : connections.entries()) {
+                var choice = catalog.get(entry.device());
+                if (choice != null && model.attached(choice.eq().model())) {
+                    available.put(entry.device(), choice);
+                    key.append(choice.eq().id()).append(System.identityHashCode(choice.eq().model()));
                 }
             }
-            var available = new LinkedHashMap<UUID, Choice>();
-            for (var entry : connections.entries()) if (catalog.containsKey(entry.device())) available.put(entry.device(), catalog.get(entry.device()));
             if (!fingerprint.equals(key.toString())) {
                 for (UUID id : new ArrayList<>(sources.keySet())) {
                     var source = sources.get(id);
@@ -150,21 +211,28 @@ final class EqWindow extends dtX implements aDn {
                     }
                 }
                 fingerprint = key.toString();
+                analyzerControls.targets(available.values().stream().map(choice -> choice.eq().model()).toList());
                 if (active == null || connections.entries().stream().noneMatch(e -> e.device().equals(active))) active = connections.entries().isEmpty() ? null : connections.entries().getFirst().device();
-                rebuildList(connections); rebuildBody(); InverseLinks.refresh(model.project);
+                rebuildList(connections); rebuildBody(); bindCurves(connections);
+                var partners = new HashMap<UUID, com.bitwig.flt.document.core.master.device.AxS>();
+                available.forEach((id, choice) -> partners.put(id, choice.eq().model()));
+                ProjectStorage.runtime(model.project).bind(connections.links(), partners);
             }
-            bindCurves(connections);
             String failure = NativeCurves.failure(sources.get(active));
             UUID partner = connections.partner(active);
             String link = partner == null ? "" : " | Inverse: " + name(partner);
             String runtimeError = InverseLinks.error(model.project);
+            lastOverlayError = failure; lastLinkError = runtimeError;
             status.text(!message.isEmpty() ? message : runtimeError != null ? runtimeError : unavailable.containsKey(active) ? unavailable.get(active) : failure != null ? failure
                     : connections.entries().isEmpty() ? "No EQs selected. Open EQs and click an existing EQ-5 to add it."
                     : connections.entries().size() + " EQs selected" + link + " | Shift-drag for fine adjustment");
         } catch (RuntimeException | LinkageError failure) {
-            status.text(failure.getMessage() == null ? "EQ view unavailable" : failure.getMessage());
-            if (!failure.toString().equals(message)) { message = failure.toString(); MultiBusEq.MOD.log("Could not refresh EQ view", failure); }
+            reportRefreshError(failure);
         }
+    }
+    private void reportRefreshError(Throwable failure) {
+        status.text(failure.getMessage() == null ? "EQ view unavailable" : failure.getMessage());
+        if (!failure.toString().equals(message)) { message = failure.toString(); MultiBusEq.MOD.log("Could not refresh EQ view", failure); }
     }
     private String name(UUID device) { return catalog.containsKey(device) ? catalog.get(device).label() : "Missing EQ " + device.toString().substring(0, 8); }
     private static void clear(dWb box) {
@@ -176,7 +244,9 @@ final class EqWindow extends dtX implements aDn {
     private dWb colored(NativeModel.Bus bus, dve content) {
         var column = dWb.UNj(2);
         if (bus != null) {
-            dWh strip = dWh.IwV(3L); dns.cfM((uzc) strip.QOl(), (rMe) bus.nativeChannel().BDm()); column.HL(strip);
+            dWh strip = dWh.IwV(3L);
+            var color = ((rMe) bus.nativeChannel().BDm()).Hnt(value -> NativeModel.displayColor((iok) value));
+            dns.cfM((uzc) strip.QOl(), color); column.HL(strip);
         }
         column.HL(content); return column;
     }
@@ -191,9 +261,28 @@ final class EqWindow extends dtX implements aDn {
             var row = button(title + (connections.partner(entry.device()) == null ? "" : "  ⇄"), () -> {
                 active = entry.device(); show(Page.EDITOR);
             });
-            String detail = choice == null ? "Missing EQ" : counts.get(entry.track()) > 1 ? choice.eq().label() + " [" + choice.position() + "]" : null;
-            row.row(choice == null ? iok.cfM(120, 120, 120) : choice.bus().color(), detail);
+            String detail = choice == null || !model.attached(choice.eq().model()) ? "Missing EQ" : counts.get(entry.track()) > 1 ? choice.eq().label() + " [" + choice.position() + "]" : null;
+            row.row(choice == null ? NativeModel.NEUTRAL : choice.bus().color(), detail);
             rows.put(entry.device(), row); list.HL(row);
+        }
+    }
+    private void refreshSources() {
+        analyzerControls.sync();
+        if (!java.util.Objects.equals(lastOverlayError, NativeCurves.failure(sources.get(active)))
+                || !java.util.Objects.equals(lastLinkError, InverseLinks.error(model.project))) queueRefresh();
+        for (var item : rows.entrySet()) {
+            var choice = catalog.get(item.getKey());
+            if (choice == null) continue;
+            boolean attached = model.attached(choice.eq().model());
+            if (attached != (sources.containsKey(item.getKey()) || unavailable.containsKey(item.getKey()))) {
+                if (!attached) unavailable.remove(item.getKey());
+                queueRefresh();
+            }
+            if (!attached) continue;
+            var color = choice.bus().color();
+            item.getValue().stripe(color);
+            var source = sources.get(item.getKey());
+            if (source != null) { source.color(color); source.refreshReadouts(); }
         }
     }
     private void bindCurves(Connections connections) {
@@ -206,10 +295,11 @@ final class EqWindow extends dtX implements aDn {
             if (entry.spectrum()) spectra.add(source);
             if (entry.visible() && !entry.device().equals(active)) background.add(source);
         }
-        if (foreground != null) NativeCurves.bind(foreground, background, spectra);
+        if (foreground != null && page == Page.EDITOR) NativeCurves.bind(foreground, background, spectra, (float) (1 - backgroundDim));
     }
     private void rebuildBody() {
         bypassControl = null; outputValue = null; partnerValue = null;
+        lastOutput = lastPartnerOutput = Double.NaN;
         outputText = null; deviceText = null;
         for (Object child : new ArrayList<>(body.jm_())) if (child instanceof dve widget) { body.MJ(widget); if (widget != stack) widget.iy_(); }
         manage.selected(page == Page.EQS); links.selected(page == Page.LINKS);
@@ -229,6 +319,7 @@ final class EqWindow extends dtX implements aDn {
         var entries = new HashMap<UUID, Connections.Entry>();
         for (var entry : connected.entries()) entries.put(entry.device(), entry);
         for (var choice : catalog.values()) {
+            if (!model.attached(choice.eq().model())) continue;
             UUID id = choice.eq().id();
             var entry = entries.get(id);
             var select = button((entry == null ? "[ ] " : "[x] ") + choice.label(), () -> {
@@ -236,7 +327,7 @@ final class EqWindow extends dtX implements aDn {
             });
             pageBody.HL(colored(choice.bus(), selectionRow(select, id, entry)));
         }
-        for (var entry : connected.entries()) if (!catalog.containsKey(entry.device())) {
+        for (var entry : connected.entries()) if (!catalog.containsKey(entry.device()) || !model.attached(catalog.get(entry.device()).eq().model())) {
             UUID id = entry.device();
             var remove = button("[x] " + entry.name() + " / missing EQ · click to remove", () -> model.disconnect(id));
             pageBody.HL(selectionRow(remove, id, null));
@@ -265,6 +356,7 @@ final class EqWindow extends dtX implements aDn {
         deviceCaption = choice.eq().label() + " [" + choice.position() + "]";
         deviceText = new PlainText(deviceCaption);
         title.HL(deviceText);
+        title.E3(0.5f);
         header.cfM(title, 1);
         bypassControl = button("Bypass", this::bypass);
         bypassControl.a_(new Sxr(67)); header.HL(bypassControl);
@@ -272,10 +364,12 @@ final class EqWindow extends dtX implements aDn {
         if (atom != null) {
             var knob = aoA.tp2(); knob.Hnt(atom);
             knob.a_(new Sxr(32)); knob.MRY(new Sxr(32));
+            knob.E3(0.5f);
             header.HL(knob);
             outputValue = ValueAtomParameterTarget.createForAtom(atom).getValueTarget();
             var values = dWb.UNj(0);
             values.a_(new Sxr(64));
+            values.E3(0.5f);
             values.HL(new PlainText("Output")); outputText = new PlainText("");
             values.HL(outputText); header.HL(values);
         }
@@ -287,7 +381,7 @@ final class EqWindow extends dtX implements aDn {
                 partnerCaption = partner.bus().name();
             }
         }
-        var accent = colored(choice.bus(), header);
+        var accent = colored(choice.bus(), dnF.Hnt(header, 8));
         body.HL(accent); updateControls();
     }
     private void updateControls() {
@@ -297,8 +391,14 @@ final class EqWindow extends dtX implements aDn {
         boolean bypassed = !source.device().sgy().Grk();
         bypassControl.caption(bypassed ? "Bypassed" : "Bypass");
         bypassControl.selected(bypassed);
-        if (outputValue != null) outputText.text(outputValue.createTruncatableStringForCurrentValue().get());
-        if (partnerValue != null) deviceText.text(deviceCaption + "   ⇄   " + partnerCaption + "   " + partnerValue.createTruncatableStringForCurrentValue().get());
+        if (outputValue != null && outputValue.getCurrentValue() != lastOutput) {
+            lastOutput = outputValue.getCurrentValue();
+            outputText.text(outputValue.createTruncatableStringForCurrentValue().get());
+        }
+        if (partnerValue != null && partnerValue.getCurrentValue() != lastPartnerOutput) {
+            lastPartnerOutput = partnerValue.getCurrentValue();
+            deviceText.text(deviceCaption + "   ⇄   " + partnerCaption + "   " + partnerValue.createTruncatableStringForCurrentValue().get());
+        }
     }
     private void inverseOverview(dWb pageBody) {
         var connections = model.connections();
@@ -309,7 +409,7 @@ final class EqWindow extends dtX implements aDn {
             var unlink = button("Unlink", () -> model.unlink(pair.first()));
             unlink.a_(new Sxr(72)); row.HL(unlink); pageBody.HL(row);
         }
-        var available = connections.entries().stream().filter(e -> catalog.containsKey(e.device())).toList();
+        var available = connections.entries().stream().filter(e -> sources.containsKey(e.device())).toList();
         if (available.stream().noneMatch(e -> e.device().equals(linkSource))) linkSource = null;
         if (available.size() < 2) {
             pageBody.HL(new PlainText("Connect two EQs to create an inverse pair."));
@@ -321,7 +421,7 @@ final class EqWindow extends dtX implements aDn {
             if (id.equals(linkSource)) continue;
             pageBody.HL(button(name(id), () -> {
                 if (linkSource == null) { linkSource = id; rebuildBody(); }
-                else { model.link(linkSource, id); linkSource = null; rebuildBody(); }
+                else { model.link(catalog.get(linkSource).eq(), catalog.get(id).eq()); linkSource = null; rebuildBody(); }
             }));
         }
         if (linkSource != null) pageBody.HL(button("Cancel", () -> { linkSource = null; rebuildBody(); }));
@@ -353,6 +453,7 @@ final class EqWindow extends dtX implements aDn {
     @Override public void iy_() {
         if (!disposed) {
             disposed = true; if (timer != null) timer.cancel(); ProjectStorage.listen(model.project, storageChanged, false);
+            analyzerControls.cancel();
             sources.values().forEach(NativeCurves.Source::close); model.close(); MultiBusEq.closed(this);
         }
         super.iy_();
@@ -363,7 +464,7 @@ final class EqWindow extends dtX implements aDn {
         private final boolean heading;
         PlainText(String text) { this(text, false); }
         PlainText(String text, boolean heading) {
-            this.text = text; this.heading = heading; H_(); a_(GraphSize.FILL);
+            this.text = text; this.heading = heading; H_(); a_(GraphSize.FILL); E3(0.5f);
         }
         @Override public dve MJ() { return this; }
         @Override public dns UZr() { return this; }
@@ -373,7 +474,7 @@ final class EqWindow extends dtX implements aDn {
         @Override public tfK nj_() { return new tfK(Long.MAX_VALUE, eLY(22L)); }
         @Override public void cfM(SYo graphics) {
             var font = kI_().cfM(MrC(), this); graphics.cfM(font);
-            graphics.cfM(eLY(4L), (yiX() + font.cfM().cfM()) / 2, FlatButton.fit(font, text, Sxo() - eLY(8)),
+            graphics.cfM(eLY(4L), (yiX() + font.cfM().cfM() - font.cfM().MRY()) / 2, FlatButton.fit(font, text, Sxo() - eLY(8)),
                     heading ? iok.cfM(244, 244, 241) : e3y().cfM(this));
         }
     }

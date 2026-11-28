@@ -13,11 +13,16 @@ import java.util.UUID;
 final class Connections {
     static final int MAX_ENTRIES = 128;
     static final int MAX_CHARACTERS = 131072;
-    record Entry(UUID track, UUID device, String name, boolean visible, boolean spectrum) {
+    record Entry(UUID track, UUID device, String name, boolean visible, boolean spectrum, Double fallRate) {
+        Entry(UUID track, UUID device, String name, boolean visible, boolean spectrum) { this(track, device, name, visible, spectrum, null); }
         Entry(UUID track, UUID device, String name, boolean visible) { this(track, device, name, visible, true); }
-        Entry { if (track == null || device == null || name == null || name.length() > 512) throw new IllegalArgumentException("Invalid EQ connection"); }
-        Entry visibility(boolean value) { return new Entry(track, device, name, value, spectrum); }
-        Entry spectrum(boolean value) { return new Entry(track, device, name, visible, value); }
+        Entry {
+            if (track == null || device == null || name == null || name.length() > 512) throw new IllegalArgumentException("Invalid EQ connection");
+            if (fallRate != null && !(fallRate >= 0 && fallRate <= 24)) throw new IllegalArgumentException("Invalid analyzer speed");
+        }
+        Entry visibility(boolean value) { return new Entry(track, device, name, value, spectrum, fallRate); }
+        Entry spectrum(boolean value) { return new Entry(track, device, name, visible, value, fallRate); }
+        Entry rate(Double value) { return new Entry(track, device, name, visible, spectrum, value); }
     }
     private final List<Entry> entries;
     record Link(UUID first, UUID second) {
@@ -60,6 +65,9 @@ final class Connections {
     Connections spectrum(UUID device) {
         return new Connections(entries.stream().map(e -> e.device().equals(device) ? e.spectrum(!e.spectrum()) : e).toList(), links);
     }
+    Connections rates(java.util.Set<UUID> devices, Double rate) {
+        return new Connections(entries.stream().map(e -> devices.contains(e.device()) ? e.rate(rate) : e).toList(), links);
+    }
     Connections unlink(UUID device) { return new Connections(entries, links.stream().filter(link -> link.partner(device) == null).toList()); }
     Connections link(UUID first, UUID second) {
         var copy = new ArrayList<>(unlink(first).unlink(second).links()); copy.add(new Link(first, second));
@@ -71,7 +79,9 @@ final class Connections {
         for (Entry entry : entries) {
             var item = new JsonObject(); item.addProperty("track", entry.track().toString());
             item.addProperty("device", entry.device().toString()); item.addProperty("name", entry.name());
-            item.addProperty("visible", entry.visible()); item.addProperty("spectrum", entry.spectrum()); array.add(item);
+            item.addProperty("visible", entry.visible()); item.addProperty("spectrum", entry.spectrum());
+            if (entry.fallRate() != null) item.addProperty("fallRate", entry.fallRate());
+            array.add(item);
         }
         root.add("connections", array);
         var pairs = new JsonArray();
@@ -93,7 +103,8 @@ final class Connections {
                 if (!item.get("visible").isJsonPrimitive() || !item.getAsJsonPrimitive("visible").isBoolean()) throw new IllegalArgumentException("Invalid curve visibility");
                 if (item.has("spectrum") && (!item.get("spectrum").isJsonPrimitive() || !item.getAsJsonPrimitive("spectrum").isBoolean())) throw new IllegalArgumentException("Invalid spectrum visibility");
                 entries.add(new Entry(uuid(item.get("track").getAsString()), uuid(item.get("device").getAsString()),
-                        item.get("name").getAsString(), item.get("visible").getAsBoolean(), !item.has("spectrum") || item.get("spectrum").getAsBoolean()));
+                        item.get("name").getAsString(), item.get("visible").getAsBoolean(), !item.has("spectrum") || item.get("spectrum").getAsBoolean(),
+                        item.has("fallRate") ? item.get("fallRate").getAsDouble() : null));
             }
             var links = new ArrayList<Link>();
             if (root.get("format").getAsString().equals("2")) {

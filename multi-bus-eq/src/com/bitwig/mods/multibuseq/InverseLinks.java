@@ -10,6 +10,7 @@ import com.bitwig.flt.document.core.master.device.AxS;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Document-owned parameter listeners: pairs keep working when their editor is closed. */
@@ -85,11 +86,22 @@ final class InverseLinks {
             // Deserialization precedes track construction and manager attachment.
             // The project attachment hook schedules a refresh once both exist.
             if (project.spd() == null || project.ULc() == null) return;
-            var wanted = Connections.decode(ProjectStorage.read(project)).links();
+            var connections = Connections.decode(ProjectStorage.read(project));
+            var wanted = connections.links();
+            if (links.equals(wanted) && devices.size() == wanted.size() * 2 && devices.values().stream().allMatch(this::attached)) return;
             var found = new HashMap<UUID, AxS>();
             if (!wanted.isEmpty()) try (var model = new NativeModel(project)) {
-                for (var bus : model.buses()) for (var eq : model.equalizers(bus))
-                    if (wanted.stream().anyMatch(link -> link.partner(eq.id()) != null)) found.put(eq.id(), eq.model());
+                var paired = connections.entries().stream().filter(e -> connections.partner(e.device()) != null).toList();
+                model.restore(model.buses(), paired, (bus, eqs) -> {
+                    for (var eq : eqs) if (connections.partner(eq.id()) != null) found.put(eq.id(), eq.model());
+                });
+            }
+            bind(wanted, found);
+        }
+        void bind(List<Connections.Link> wanted, Map<UUID, AxS> available) {
+            var found = new HashMap<UUID, AxS>();
+            for (var pair : wanted) {
+                for (var id : List.of(pair.first(), pair.second())) if (available.containsKey(id)) found.put(id, available.get(id));
             }
             if (links.equals(wanted) && devices.equals(found)) return;
             subscriptions.forEach(Subscription::close); subscriptions.clear(); links = List.copyOf(wanted);

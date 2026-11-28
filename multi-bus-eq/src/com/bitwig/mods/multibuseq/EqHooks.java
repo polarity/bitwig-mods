@@ -21,6 +21,10 @@ import com.bitwig.graphics.SYo;
 import java.util.List;
 
 public final class EqHooks {
+    @Hook(target = bitwig.obf.JfX.class, method = "iAj()F", at = At.REPLACE_CALL,
+            callOwner = bitwig.obf.JfX.class, call = "LEd()F", id = "analyzer-fall-rate")
+    public static float analyzerRate(bitwig.obf.JfX analyzer) { return AnalyzerRates.rate(analyzer); }
+
     @Hook(target = aBW.class, method = "LEd()Ldve;", at = At.REPLACE_CALL, id = "project-bar-launcher",
             callOwner = akC.class, call = "MRY(LaBW;)Ldve;")
     public static dve projectBar(akC profile, aBW window) {

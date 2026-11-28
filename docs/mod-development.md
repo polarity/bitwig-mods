@@ -162,6 +162,24 @@ Suppress native spectrum paint only for views constructed by the mod when
 drawing colored overlays yourself. Ordinary Bitwig EQ views must retain their
 native analyzer paint and lifecycle.
 
+Multi Bus EQ dev.16–19 requested explicit graph repaint only every 100 ms.
+Its separate 50 ms foreground projection cache could therefore still appear
+to animate at roughly 10 Hz. Dev.20 requests repaint every 16 ms, uses 15 ms
+foreground and 30 ms background projection intervals, and keeps connection
+maintenance on a separate 500 ms clock. Background EQ responses retain their
+100 ms cache and fully dimmed spectra skip projection. Check both repaint
+cadence and projection expiry when animation looks stepped. The package
+preflight and native projection-cache assertions cover build and scheduling
+contracts. Achieved frame rate and CPU load still require measurement in Bitwig.
+
+If one track's spectrum disappears against black, compare its sidebar stripe
+with the editor header. In the 6.1.4 SDK the header reads the resolved channel
+color from `BDm()`. Using `PD3()` separately for overlays produced a different
+color on some tracks. Share the resolved color and a visible gray fallback.
+The stock EQ-5 assigns the native FILL graph style to its input analyzer and
+LINE to its output. Use those roles across devices and draw all fills first.
+Test a track color change while both tones are playing and switch the selected EQ.
+
 ## Separate device selection from device creation
 
 Multi Bus EQ dev.1–5 treated a selected track with no explicit device choice as

@@ -1,6 +1,7 @@
 package com.bitwig.mods.multibuseq;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Identity and recall scenarios independent of a running DAW. */
@@ -25,6 +26,16 @@ public final class ConnectionTests {
         check(!hidden.entries().getFirst().visible() && hidden.entries().getLast().visible(), "visibility belongs to one bus");
         check(bank.entries().getFirst().visible(), "visibility edit leaves the previous Undo payload intact");
         var fftHidden = bank.spectrum(EQ_A);
+        var slow = fftHidden.rates(Set.of(EQ_A, EQ_B), 0.18);
+        check(slow.entries().stream().allMatch(e -> e.fallRate() == 0.18), "shared speed includes hidden spectra");
+        check(!slow.entries().getFirst().spectrum(), "changing speed preserves visibility");
+        check(Connections.decode(slow.encode()).entries().equals(slow.entries()), "fractional speeds survive project recall");
+        check(Connections.decode(bank.encode()).entries().stream().allMatch(e -> e.fallRate() == null), "older projects follow native speed");
+        var cleared = slow.rates(Set.of(EQ_A), null);
+        check(cleared.entries().getFirst().fallRate() == null && cleared.entries().getLast().fallRate() == 0.18, "preset clears only targeted overrides");
+        check(slow.remove(EQ_A).connect(first).entries().getLast().fallRate() == null, "reconnecting releases the old speed override");
+        refuses(() -> Connections.decode(slow.encode().replace("0.18", "-1")), "negative stored speed is refused");
+        refuses(() -> Connections.decode(slow.encode().replace("0.18", "25")), "excessive stored speed is refused");
         check(!fftHidden.entries().getFirst().spectrum() && fftHidden.entries().getLast().spectrum(), "spectra can be selected independently per bus");
         check(fftHidden.entries().getFirst().visible(), "hiding a spectrum retains its EQ curve");
         check(hidden.entries().getFirst().spectrum(), "hiding an EQ curve retains its spectrum");

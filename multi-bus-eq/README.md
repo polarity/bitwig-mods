@@ -2,7 +2,7 @@
 
 Document status: Development candidate. Windows 6.1.7 host checks are recorded under Validation; full release acceptance is pending.
 
-Tester version: **0.1.0-dev.14**.
+Tester version: **0.1.0-dev.20**.
 
 Edit existing native EQ-5 devices from across a Bitwig project in one window.
 Each connected device appears in the sidebar. Other EQ curves and live spectra remain visible
@@ -25,8 +25,39 @@ behind the active curve. Audio stays on its original track.
 
 In **EQs...**, each row has a **Curve** switch for the background response and
 a **Spectrum** switch for the live analyzer. Selecting the EQ enables both
-controls. The active EQ response stays editable. Spectra use the track
-colors; the active one is brighter. **Bypass EQ** toggles the active device.
+controls. The active EQ response stays editable. The shaded area shows the
+signal entering each EQ. The line shows its output. Both follow the track
+color shown in the sidebar, with gray for a missing or black color. Selecting
+an EQ makes its spectrum brighter. **Bypass EQ** toggles the active device.
+
+The **Dim** dial in the top toolbar attenuates background spectra. At 0% they
+have the same brightness as the selected spectrum. At 100% they are hidden.
+The default is 25%. Both input fills and output outlines follow this setting.
+The selected spectrum keeps its full brightness when switching EQs.
+The display preference is saved locally when the dial is released.
+
+**Resolution** and **Speed** in the top toolbar apply to every connected EQ-5,
+including devices with their spectrum hidden. **Mixed** means the current
+devices have different settings. Choose Small, Medium, Large or Huge for the
+FFT (1024, 2048, 4096 or 8192 samples). Drag the Speed dial for a continuous
+peak decay from Freeze (0 dB/s) to Very fast (24 dB/s), or open the adjacent
+menu for the five native speeds. Freeze holds peaks. The native inspector
+shows the closest moving preset for intermediate rates. Multi Bus EQ stores
+the exact rate with the connection and restores it with the project. Removing
+the connection releases this override. Releasing the dial commits one Undo step.
+
+Opening **EQs…** refreshes the device list. Reopen it after inserting or moving
+an EQ in Bitwig. The graph monitors its connected devices without periodically
+searching the project. When restoring saved connections, the mod checks their
+saved tracks first and can search other tracks for a moved device by UUID.
+The graph requests a repaint every 16 ms, targeting about 60 updates per second
+for the selected spectrum and 30 for background spectra. These are scheduling
+targets, not measured host frame rates. Cached projections, simplified paths
+and a 2 ms background sampling budget limit work during heavy frames.
+Fully dimmed background spectra skip projection. Background EQ responses
+remain cached at 10 updates per second. Connected-device maintenance runs
+separately every 500 ms. Dragging
+the selected EQ still uses Bitwig's native curve and band handles.
 Instructions and the status line are plain text, without button behavior.
 There are no separate Connect, Disconnect, Refresh or Scale controls.
 
@@ -76,12 +107,24 @@ After saving with dev.6, keep using dev.6 or newer (connection payload format 2)
 
 ## Validation
 
-The build runs 41 connection/identity/pair recall assertions. Package checks
+The build runs 49 assertions covering connections, identities, inverse pairs and analyzer speed recall. Package checks
 verify six project-specific storage hooks, post-attachment pair initialization,
-dialog content, generic container hit testing and pixel dimensions. The native contract workflow runs 31 assertions
+dialog content, generic container hit testing and pixel dimensions. The native contract workflow runs 57 assertions
 against the actual prepared project schema, native unity-response kernel,
-flexible graph sizing, inverse gain mapping and native Bell/Shelf/Notch types.
+flexible graph sizing, track color fallback, inverse gain mapping, native Bell/Shelf/Notch types,
+FFT sizes and analyzer decay rates.
 See the [release guide](../docs/releasing.md#multi-bus-eq) for commands.
+
+In Bitwig 6.1.7, changing the shared resolution to Large and dragging the speed
+dial updated two connected EQs. A single Undo restored the previous speed and
+Redo reapplied the change. At 0.08 dB/s the 125 Hz peak remained visible after
+the test tone moved to 650 Hz and fell quickly when switched to Very fast.
+Both connected EQs recalled Large and 0.08 dB/s after saving and restarting Bitwig.
+
+In the dev.15 Windows 6.1.7 host check, a 125 Hz track and a 4 kHz track
+showed simultaneous shaded inputs and outlined outputs. Recoloring the low
+track to purple updated its sidebar stripe, editor header and live spectrum.
+Both spectra stayed visible when switching to the high track.
 
 Dev.5 Windows 6.1.7 host checks covered floating/docked graph resizing, two
 colored live spectra, independent spectrum selection with saved recall, band

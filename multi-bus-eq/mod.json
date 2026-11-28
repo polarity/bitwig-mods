@@ -4,7 +4,7 @@
     "id": "multi-bus-eq",
     "name": "Mixer: Multi Bus EQ",
     "area": "Mixer",
-    "version": "0.1.0-dev.14",
+    "version": "0.1.0-dev.20",
     "author": "Polarity",
     "description": "Select project EQ-5 devices from a scrollable list, adjust output and bypass, compare colored spectra and manage inverse pairs.",
     "documentation": "readme"
