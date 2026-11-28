@@ -10,6 +10,7 @@ Purpose: Shorten the path from an idea to a hook that works in Bitwig. The [Patc
 - [Reach method arguments with REPLACE_CALL](#reach-method-arguments-with-replace_call)
 - [Keep property hooks on the owning schema](#keep-property-hooks-on-the-owning-schema)
 - [Disambiguate native dialog overloads](#disambiguate-native-dialog-overloads)
+- [Design and test a resizable mod window](#design-and-test-a-resizable-mod-window)
 - [Grow native graphs and overlay live spectra](#grow-native-graphs-and-overlay-live-spectra)
 - [Separate device selection from device creation](#separate-device-selection-from-device-creation)
 - [Read Bitwig's code from the JAR](#read-bitwigs-code-from-the-jar)
@@ -100,6 +101,42 @@ mouse events. Multi Bus EQ dev.4 uses generic bounds-based hit testing and
 invalidates layout when the active panel changes. Its package check also
 guards the stack's native superclass.
 
+## Design and test a resizable mod window
+
+Multi Bus EQ exposed two different layout failures in Windows Bitwig 6.1.7.
+In dev.10 the scrollable list claimed most of the window and pushed Output
+offscreen. Giving the sidebar explicit bounds recovered the editor. In dev.12
+the editor header fit, but band 5 and the right-hand dB scale were still clipped.
+The graph stack requested 650 × 300 logical units as its preferred size.
+Dev.13 uses its minimum as its preferred size and lets the parent allocate the
+remaining space. Inspect the rightmost handle and axis label when debugging
+this symptom. A full black background can conceal an oversized child.
+
+The following choices worked in this editor. Dimensions are examples in Bitwig
+logical units and follow the host's UI scale. [Window layout](../multi-bus-eq/src/com/bitwig/mods/multibuseq/EqWindow.java) · [Row painting](../multi-bus-eq/src/com/bitwig/mods/multibuseq/FlatButton.java)
+
+| Design question | Working example |
+| --- | --- |
+| Which controls change together? | Project-wide EQ selection and link management share the top bar. Device name, track color, Bypass and Output sit together above the selected graph. Switching rows updates that whole group. |
+| What happens as the list grows? | The sidebar scrolls vertically within a fixed width of 180. An 8-unit gap separates it from the flexible editor. Names are shortened to the available width. A second line distinguishes multiple selected EQs on one track. |
+| How much space belongs to a control? | The editor has 8 units of padding. Related actions in a row have a 6-unit gap. In the EQ picker the name takes the spare width, while Curve and Spectrum keep compact widths. Disconnected devices show both switches disabled. Instructions are plain text. |
+| Where does a global entry point belong? | The bottom-bar button and Commander action open the same editor for the owning project. A second invocation raises the existing window. [Launcher hook](../multi-bus-eq/src/com/bitwig/mods/multibuseq/EqHooks.java) |
+
+**Choose the test that can observe the failure**
+
+| Symptom | First check | Evidence in Bitwig |
+| --- | --- | --- |
+| Startup fails only with other mods enabled | Prepare the actual ZIP together with the other mod or the saved selection. Inspect the first conflicting hook in the loader log. [Hook scope](#keep-property-hooks-on-the-owning-schema) | Launch with that selection and open the project. |
+| Empty panel, inert handles or a clipped graph | Inspect the packaged helper for the content overload, hit-test container, pixel bounds and graph size policy. [Package preflight](../tools/test_multi_bus_eq.py) | Open at the normal size, maximize and restore. Check the same sidebar width, all five handles, both axes and header controls. Drag a handle near the right edge. For long lists, scroll to the last row and select it. |
+| Only the selected analyzer appears to move | Check FFT ownership and the visible viewport used for projection. [Spectrum lifetime](#grow-native-graphs-and-overlay-live-spectra) | Feed two distinct tones, such as 125 Hz and 4 kHz. Change the background tone while the other EQ stays selected. Then hide just that spectrum and switch EQs. |
+| Connecting a device changes the chain, or Undo changes its partner twice | Check device identity, native parameter paths and history replay. [Selection and history](#separate-device-selection-from-device-creation) | Use two EQs on one track. Compare the chain before and after connecting. For a linked drag, read both device values before, after, after one Undo and after Redo. Save, reopen, and edit a device before opening the mod window. |
+
+For the sidebar regression, dev.13 was observed at 1330 × 805 and 2560 × 1410
+with two connected EQs. The package preflight checks the compiled layout
+structure. Painting, scrolling a long list and pointer hit testing need a host
+observation. When adding a regression check, run it on an archived failing ZIP
+and the known-good ZIP to confirm that it catches the intended failure.
+
 ## Grow native graphs and overlay live spectra
 
 Native widget bounds (`dve.cfM(x, y, width, height)`) use device pixels. In a
@@ -160,9 +197,8 @@ can hide a failed document initialization.
 
 For read-only text, use a painting `dve` with `MJ()` / `UZr()` implementations.
 Structural `dWc` containers skip their own paint unless `iO_()` returns true;
-this also applies to the black graph background. A fixed 1.5 multiplier on the
-graph's scaled container can clip the expanded native view; use the normal 1.0
-content scale and let the window's DPI scaling apply.
+this also applies to the black graph background. Let the window apply its own
+DPI scaling. The current EQ editor places the graph stack directly in the body.
 
 ## Read Bitwig's code from the JAR
 

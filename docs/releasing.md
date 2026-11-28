@@ -62,6 +62,12 @@ For Tutorial Log, pass `--mod grid-tutorial-log` and use stock Windows Bitwig
 Build with `--mod multi-bus-eq`, the Windows Bitwig 6.1.4 SDK reference and
 Patchbay 0.36.0-dev.17 (Actions and Menus 0.9.0-dev.4). The build runs the
 connection identity/recall tests and imports/prepares the package offline.
+To run the packaged UI checks on an existing ZIP, use
+`python tools/test_multi_bus_eq.py --package <zip> --jdk-bin <jdk-bin> --bitwig-bin <6.1.4-bin>`.
+The bounded-sidebar check rejects dev.10, the graph preferred-size check rejects
+dev.12, and the published dev.14 passes both. See the
+[window layout and host checks](mod-development.md#design-and-test-a-resizable-mod-window)
+for the corresponding visual and interaction tests.
 Run `tools/check_multi_bus_eq.py` with the package, SDK reference, matching
 map directory and a fresh `--out` plus `--native-contracts` to check actual
 project-schema registration and the native neutral response kernel.
