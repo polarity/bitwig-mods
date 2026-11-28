@@ -1,0 +1,57 @@
+package com.bitwig.mods.multibuseq;
+
+import bitwig.obf.aob; // native EQ response kernel, not a reimplementation
+import bitwig.obf.deO; // native type registry
+import bitwig.obf.dfg; // native serialized string descriptor
+import bitwig.obf.ruA; // native size provider
+import bitwig.obf.xtr; // native filter identifiers
+import com.bitwig.flt.document.core.master.Ljp; // actual project schema
+import com.bitwig.flt.document.core.master.NcW; // core schema registration without the DAW
+import com.bitwig.flt.document.core.master.g2L; // actual project class, inspected without constructing an application
+
+/** Uses loader-prepared classes, not mock document schemas or estimated filter formulas. */
+public final class NativeContractTests {
+    private static int checks;
+    public static void main(String[] args) {
+        try { run(); System.exit(0); }
+        catch (Throwable failure) { failure.printStackTrace(); System.exit(1); }
+    }
+    private static void run() throws Exception {
+        NcW.cfM(new deO());
+        var field = (dfg) Ljp.cfM.Hnt(ProjectStorage.KEY);
+        check(field != null && field.E3() == ProjectStorage.ID, "actual project schema registers the mod-owned field");
+        check(field.UNj("not_engine"), "connections are not audio-engine parameters");
+        check(field.UNj("dont_send_to_slave"), "connection data is excluded from engine/slave synchronization");
+        var storage = g2L.class.getDeclaredField("multi_bus_eq$data"); // our own added field, not an obfuscated lookup
+        check(storage.getType() == Object.class, "prepared project class contains the exact added-field type");
+        check(!java.lang.reflect.Modifier.isStatic(storage.getModifiers()), "project connections use independent instance storage");
+        var unity = new aob(1, 0, 0, 1, 0, 0);
+        for (double hz : new double[]{20, 40, 80, 1000, 5000, 10000, 20000}) {
+            check(Math.abs(unity.cfM(hz / 1000000.0) - 1) < 1e-10, "native neutral response at " + hz + " Hz");
+        }
+        ruA fixedNativePanel = new ruA() {
+            public long cfM() { return 400; }
+            public long MRY() { return 500; }
+            public long Hnt() { return 600; }
+            public long FzB() { return 500; }
+            public long cfM(long value) { return Math.max(400, Math.min(600, value)); }
+        };
+        check(GraphSize.FILL.cfM(fixedNativePanel) == 0, "graph can shrink below stock panel minimum");
+        check(GraphSize.FILL.MRY(fixedNativePanel) == 500, "natural size remains available for initial layout");
+        check(GraphSize.FILL.Hnt(fixedNativePanel) == Long.MAX_VALUE, "graph can grow beyond stock panel maximum");
+        check(InverseLinks.mirrored("GAIN3", 0.625) == 0.375, "+6 dB maps to -6 dB on EQ-5's symmetric gain range");
+        check(InverseLinks.mirrored("GAIN1", 0) == 1 && InverseLinks.mirrored("GAIN5", 1) == 0, "inverse gain preserves both native limits");
+        check(InverseLinks.mirrored("OUTPUT_GAIN", 0.75) == 0.25, "output gain is inverted too");
+        for (String id : new String[]{"FREQ3", "Q3", "TYPE3", "ENABLE3", "GLOBAL_AMOUNT", "GLOBAL_SHIFT"})
+            check(InverseLinks.mirrored(id, 0.625) == 0.625, "inverse pair preserves " + id);
+        check(InverseLinks.mirrored("GAIN3", InverseLinks.mirrored("GAIN3", 0.7)) == 0.7, "editing either partner uses the same involution");
+        check(InverseLinks.supports(3, xtr.fJR.cfM()), "native Bell supports inverse pairing");
+        check(InverseLinks.supports(1, xtr.nVd.cfM()), "native Low-shelf supports inverse pairing");
+        check(InverseLinks.supports(5, xtr.ucQ.cfM()), "native High-shelf supports inverse pairing");
+        check(!InverseLinks.supports(3, xtr.iHb.cfM()), "native Notch cannot be inverted");
+        check(!InverseLinks.supports(1, xtr.ucQ.cfM()), "a shelf type cannot be assigned to the wrong band");
+        check(!InverseLinks.supports(1, xtr.cfM.cfM()), "native cut/bypass types are not substituted for a finite inverse");
+        System.out.println("MULTI_BUS_EQ_NATIVE_CONTRACTS_OK checks=" + checks);
+    }
+    private static void check(boolean condition, String message) { checks++; if (!condition) throw new AssertionError(message); }
+}

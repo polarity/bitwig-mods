@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,7 +27,7 @@ def package_identity(package):
 
 
 def check_packages(packages, *, patchbay_release, jdk_bin, bitwig_bin, map_directory, out,
-                   verification_runtime=None, dependency_packages=()):
+                   verification_runtime=None, dependency_packages=(), additional_mods=()):
     """Stages an isolated portable loader in the fresh directory `out`, imports the packages and prepares them.
 
     Returns the staged root, whose loader/mod-runtime holds the prepared helpers. Raises CalledProcessError on failure.
@@ -58,7 +59,10 @@ def check_packages(packages, *, patchbay_release, jdk_bin, bitwig_bin, map_direc
     package_ids = {package_identity(package)[0] for package in packages}
     if len(package_ids) != len(packages):
         raise ValueError("Multiple ZIPs supply the same mod")
-    frameworks = sorted({framework for package in packages for framework in frameworks_of(package)} - package_ids)
+    if any(not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name) for name in additional_mods):
+        raise ValueError("Additional mod IDs must be plain package IDs")
+    frameworks = sorted(({framework for package in packages for framework in frameworks_of(package)}
+                         | set(additional_mods)) - package_ids)
     for name in frameworks:
         shutil.copytree(patchbay_release / "mods" / name, root / "mods" / name)
     suffix = ".exe" if os.name == "nt" else ""
