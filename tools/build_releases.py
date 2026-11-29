@@ -80,7 +80,8 @@ def main():
                         help="Use a released dependency ZIP outside the bundled frameworks")
     parser.add_argument(
         "--mod", choices=(*PIANO_ROLL_MODS, "repitch-transpose", "popup-live-preview", "note-intervals", "chord-tools",
-                          "external-audio-editor", "lock-states", "scalpel-stems", "agent-bridge", "grid-tutorial-log", "multi-bus-eq")
+                          "shape-amounts", "external-audio-editor", "lock-states", "scalpel-stems",
+                          "agent-bridge", "grid-tutorial-log", "multi-bus-eq")
     )
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
@@ -180,12 +181,15 @@ def main():
             unchecked = [staging / package.name for mod, package in packages.items() if mod != "lock-states"]
             if unchecked:
                 try:
-                    check_packages(unchecked, patchbay_release=release, jdk_bin=jdk, bitwig_bin=bitwig,
-                                   map_directory=release / f"maps/windows-{reference_build}-map1", out=workspace / "package-check",
-                                   verification_runtime=args.verification_runtime,
-                                   dependency_packages=[path for _, path in external.values()])
+                    prepared = check_packages(unchecked, patchbay_release=release, jdk_bin=jdk, bitwig_bin=bitwig,
+                                              map_directory=release / f"maps/windows-{reference_build}-map1", out=workspace / "package-check",
+                                              verification_runtime=args.verification_runtime,
+                                              dependency_packages=[path for _, path in external.values()])
+                    if "shape-amounts" in packages:
+                        from test_shape_amounts import run_tests
+                        run_tests(jdk, bitwig, kit["bml-modkit.jar"], compile_jar, prepared)
                 except subprocess.CalledProcessError:
-                    raise SystemExit("PREFLIGHT_FAILED import or offline preparation, see the output above; no ZIP was released") from None
+                    raise SystemExit("PREFLIGHT_FAILED package checks, see the output above; no ZIP was released") from None
                 except AssertionError as failure:
                     raise SystemExit(f"PREFLIGHT_FAILED map or Bitwig JAR checksum: {failure}; no ZIP was released") from None
                 print("PREFLIGHT_OK import, checksums, availability and offline preparation: "

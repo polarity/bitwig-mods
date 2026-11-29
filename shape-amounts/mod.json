@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "shape-amounts",
+    "name": "Inspector: Shape Amounts",
+    "area": "Inspector",
+    "version": "0.1.0",
+    "author": "Polarity",
+    "description": "Shape the existing modulation amounts of one source with a signed curve in the Inspector.",
+    "documentation": "readme"
+  },
+  "built_against": {"bitwig_version": "6.1.7", "platform": "windows", "architecture": "x64"},
+  "resources": {
+    "readme": {"kind": "file", "path": "README.md", "media_type": "text/markdown"}
+  }
+}
