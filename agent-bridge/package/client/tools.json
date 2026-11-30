@@ -18,6 +18,85 @@
     "inputSchema": {"type": "object", "properties": {"project_id": {"type": "string"}}, "additionalProperties": false}
   },
   {
+    "name": "project_snapshot",
+    "description": "Read a bounded active-project overview using existing track and object IDs. Filter tracks by ID or page with track_offset. Detail clips adds Arranger clips and the first Launcher scenes. Production also includes event previews, top-level devices and automation lane summaries.",
+    "annotations": {"readOnlyHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_ids": {"type":"array","items":{"type":"string"},"maxItems":64},
+        "track_offset": {"type":"integer","minimum":0,"maximum":2147483631},
+        "track_limit": {"type":"integer","minimum":1,"maximum":16},
+        "detail": {"enum":["overview","clips","production"]},
+        "item_limit": {"type":"integer","minimum":1,"maximum":32}
+      }
+    }
+  },
+  {
+    "name": "project_export_dawproject",
+    "description": "Export the active project to a new absolute .dawproject path. Available media is embedded by default.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","path"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "path": {"type":"string"},
+        "embed_media": {"type":"boolean","default":true}
+      }
+    }
+  },
+  {
+    "name": "project_import_dawproject",
+    "description": "Append a DAWproject archive to the active project in one Undo step. Use a local absolute .dawproject path.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","path"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "path": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "project_save_copy",
+    "description": "Save the current project, collected media and plug-in state to an absolute .bwproject path inside a new project folder. The parent of that new folder must exist. Preserves the active tab and its original path.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","path"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "path": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "groove_get",
+    "description": "Read Bitwig's global Groove enable, shuffle, accent amount and accent phase.",
+    "annotations": {"readOnlyHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "project_id": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "groove_set",
+    "description": "Set one or more global Groove controls. Reads back all four settings.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "enabled": {"type":"boolean"},
+        "shuffle_percent": {"type":"number","minimum":0,"maximum":100},
+        "accent_percent": {"type":"number","minimum":0,"maximum":100},
+        "accent_phase_percent": {"type":"number","minimum":0,"maximum":100}
+      }
+    }
+  },
+  {
     "name": "project_edit_batch",
     "description": "Apply ordered model edits in one native Undo step. Supply the project_id once and use the same argument names as the individual tools. If an edit fails, revert earlier changes in this batch. A string argument of the form \"$N.field\" (for example \"$0.id\" or \"$1.outputs.0.id\") is replaced with that field of operation N's result, so a modulator added earlier can be mapped and configured in the same batch.",
     "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
@@ -31,7 +110,7 @@
           "items": {
             "type": "object", "additionalProperties": false, "required": ["tool", "arguments"],
             "properties": {
-              "tool": {"enum": ["arrangement_move_section","arrangement_duplicate_section", "arrangement_insert_section", "arrangement_insert_time", "arrangement_remove_section", "arrangement_ripple_move_section", "arrangement_reorder_sections", "arrangement_meter_edit", "arrangement_tempo_edit","arrangement_tempo_from_audio","project_update","transport_set_loop","cue_add","cue_update","cue_delete","scene_update","scene_duplicate","scene_delete","launcher_slot_set_stop_button","track_add","track_update","clip_add_notes","clip_edit_notes","clip_update","clip_duplicate","clip_delete","clip_move","clip_trim","clip_split","clip_slice_in_place","clip_consolidate","clip_edit_audio_events","clip_apply_fades","clip_edit_event_repeats","clip_edit_event_operators","clip_comp_edit","automation_set_point","automation_move_point","automation_delete_point","grid_create","grid_edit","device_add_native","device_update","device_parameter_set","modulator_add","modulator_delete","modulator_parameter_set","modulation_set","modulation_delete","native_sidechain_set","track_routing_set"]},
+              "tool": {"enum": ["arrangement_move_section","arrangement_duplicate_section", "arrangement_insert_section", "arrangement_insert_time", "arrangement_remove_section", "arrangement_ripple_move_section", "arrangement_reorder_sections", "arrangement_meter_edit", "arrangement_tempo_edit","arrangement_tempo_from_audio","project_update","transport_set_loop","cue_add","cue_update","cue_delete","scene_update","scene_duplicate","scene_delete","launcher_slot_set_stop_button","track_add","track_update","clip_add_notes","clip_edit_notes","clip_update","clip_duplicate","clip_delete","clip_move","clip_trim","clip_split","clip_slice_in_place","clip_consolidate","clip_edit_audio_events","clip_apply_fades","clip_edit_event_repeats","clip_edit_event_operators","clip_comp_edit","automation_set_point","automation_move_point","automation_delete_point","automation_replace_points","automation_clip_create","automation_clip_delete","grid_create","grid_edit","device_add_native","device_update","device_parameter_set","modulator_add","modulator_delete","modulator_parameter_set","modulation_set","modulation_delete","native_sidechain_set","track_routing_set"]},
               "arguments": {"type": "object"}
             }
           }
@@ -562,6 +641,63 @@
         "record_arm": {"type": "boolean"}, "monitor_mode": {"enum": ["off", "auto", "on"]}}}
   },
   {
+    "name": "launcher_slot_settings_get",
+    "description": "Read the regular launch quantization, launch mode, Next Action, loop quantization reference and native choices for an occupied Launcher slot.",
+    "annotations": {"readOnlyHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id","scene_index"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "scene_index": {"type":"integer","minimum":0}
+      }
+    }
+  },
+  {
+    "name": "launcher_slot_settings_set",
+    "description": "Set one or more regular launch settings for an occupied Launcher slot in one Undo step. Get the allowed names with launcher_slot_settings_get and the clip ID with launcher_slot_get.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","scene_index","clip_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "scene_index": {"type":"integer","minimum":0},
+        "clip_id": {"type":"string"},
+        "launch_quantization": {"type":"string"},
+        "launch_mode": {"type":"string"},
+        "next_action": {"type":"string"},
+        "next_action_beats": {"type":"number","minimum":0,"maximum":1000000},
+        "quantize_to_loop": {"type":"boolean"}
+      }
+    }
+  },
+  {
+    "name": "launcher_track_stop",
+    "description": "Request a per-track Launcher stop using Bitwig's current quantization. Enable immediate to bypass quantization. Read launcher_slot_get to observe playback and queued state.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "immediate": {"type":"boolean"}
+      }
+    }
+  },
+  {
+    "name": "launcher_track_return_to_arranger",
+    "description": "Return playback on one track to the Arranger.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"}
+      }
+    }
+  },
+  {
     "name": "launcher_slot_get",
     "description": "Inspect a Launcher slot on an audio, hybrid or instrument track by track ID and zero-based scene index. Returns its clip ID or null, record queue and recording state, whether the clip is playing, and the slot's stop button setting.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
@@ -947,6 +1083,24 @@
     "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "name", "length_beats", "notes"],
+      "$defs": {
+        "expressions": {
+          "type": "object", "minProperties": 1, "additionalProperties": false,
+          "properties": {
+            "gain": {"$ref": "#/$defs/curve"}, "pan": {"$ref": "#/$defs/curve"}, "pitch": {"$ref": "#/$defs/curve"},
+            "timbre": {"$ref": "#/$defs/curve"}, "pressure": {"$ref": "#/$defs/curve"}
+          }
+        },
+        "curve": {"type": "array", "maxItems": 256, "items": {
+          "type": "object", "required": ["beat", "value"], "additionalProperties": false,
+          "properties": {
+            "beat": {"type": "number", "minimum": 0},
+            "value": {"type": ["number", "null"], "description": "Gain in dB (null for silence), pan in percent, pitch in semitones, or timbre and pressure normalized from 0 to 1."},
+            "interpolation": {"enum": ["linear", "hold"]},
+            "bend": {"type": "number", "minimum": -1, "maximum": 1}
+          }
+        }}
+      },
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"}, "name": {"type": "string"},
         "start_beat": {"type": "number", "minimum": 0}, "scene_index": {"type": "integer", "minimum": 0},
@@ -959,18 +1113,70 @@
             "start_beat": {"type": "number", "minimum": 0},
             "length_beats": {"type": "number", "exclusiveMinimum": 0},
             "velocity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8},
-            "mute": {"type": "boolean", "default": false}
+            "mute": {"type": "boolean", "default": false},
+            "expressions": {"$ref": "#/$defs/expressions", "description": "Optional note-local expression curves."}
           }
         }}
       }
     }
   },
   {
+    "name": "clip_note_expressions_get",
+    "description": "Read a MIDI note's native expression curves and units. Obtain note_id from clip_get and include scene_index for a Launcher clip.",
+    "annotations": {"readOnlyHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id","clip_id","note_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "clip_id": {"type":"string"},
+        "scene_index": {"type":"integer","minimum":0},
+        "note_id": {"type":"string"},
+        "point_limit": {"type":"integer","minimum":1,"maximum":4096}
+      }
+    }
+  },
+  {
+    "name": "clip_append_audio_event",
+    "description": "Add a local WAV as a raw audio event in an unoccupied range of an existing clip. Supply clip-local beats and include scene_index for a Launcher clip. An optional length trims the sample to fit.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","clip_id","path","start_beat"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "clip_id": {"type":"string"},
+        "scene_index": {"type":"integer","minimum":0},
+        "path": {"type":"string"},
+        "start_beat": {"type":"number","minimum":0},
+        "length_beats": {"type":"number","exclusiveMinimum":0}
+      }
+    }
+  },
+  {
     "name": "clip_edit_notes",
-    "description": "Append, edit or delete individual MIDI notes in one Undo step. Use note IDs from clip_get. Updates can change key, channel, clip-local start, length, attack and release velocity, or mute. Supply scene_index for a Launcher clip. Clip aliases can share the edited note content.",
+    "description": "Append, edit or delete individual MIDI notes in one Undo step. Use note IDs from clip_get. Updates can change note properties and replace named note-local expression curves. An empty curve clears it. Supply scene_index for a Launcher clip. Clip aliases can share the edited note content.",
     "annotations": {"readOnlyHint": false, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
+      "$defs": {
+        "expressions": {
+          "type": "object", "minProperties": 1, "additionalProperties": false,
+          "properties": {
+            "gain": {"$ref": "#/$defs/curve"}, "pan": {"$ref": "#/$defs/curve"}, "pitch": {"$ref": "#/$defs/curve"},
+            "timbre": {"$ref": "#/$defs/curve"}, "pressure": {"$ref": "#/$defs/curve"}
+          }
+        },
+        "curve": {"type": "array", "maxItems": 256, "items": {
+          "type": "object", "required": ["beat", "value"], "additionalProperties": false,
+          "properties": {
+            "beat": {"type": "number", "minimum": 0},
+            "value": {"type": ["number", "null"], "description": "Gain in dB (null for silence), pan in percent, pitch in semitones, or timbre and pressure normalized from 0 to 1."},
+            "interpolation": {"enum": ["linear", "hold"]},
+            "bend": {"type": "number", "minimum": -1, "maximum": 1}
+          }
+        }}
+      },
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
         "scene_index": {"type": "integer", "minimum": 0},
@@ -981,7 +1187,8 @@
             "channel": {"type": "integer", "minimum": 0, "maximum": 15, "default": 0},
             "start_beat": {"type": "number", "minimum": 0},
             "length_beats": {"type": "number", "exclusiveMinimum": 0},
-            "velocity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8}, "mute": {"type": "boolean"}
+            "velocity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8}, "mute": {"type": "boolean"},
+            "expressions": {"$ref": "#/$defs/expressions"}
           }
         }},
         "updates": {"type": "array", "maxItems": 4096, "items": {
@@ -991,7 +1198,8 @@
             "channel": {"type": "integer", "minimum": 0, "maximum": 15}, "start_beat": {"type": "number", "minimum": 0},
             "length_beats": {"type": "number", "exclusiveMinimum": 0},
             "velocity": {"type": "number", "minimum": 0, "maximum": 1},
-            "release_velocity": {"type": "number", "minimum": 0, "maximum": 1}, "mute": {"type": "boolean"}
+            "release_velocity": {"type": "number", "minimum": 0, "maximum": 1}, "mute": {"type": "boolean"},
+            "expressions": {"$ref": "#/$defs/expressions"}
           }
         }},
         "delete_note_ids": {"type": "array", "maxItems": 4096, "uniqueItems": true, "items": {"type": "string"}}
@@ -1154,11 +1362,14 @@
   },
   {
     "name": "clip_duplicate",
-    "description": "Duplicate a note or audio clip into an empty destination in the same view. For Arranger supply start_beat. For Launcher supply source scene_index and destination_scene_index. Optionally use a compatible destination_track_id. Returns the new clip and its ID.",
+    "description": "Duplicate a note or audio clip into an empty destination. Use start_beat for Arranger to Arranger, or destination_scene_index to copy into the Launcher. Supply scene_index only when the source is a Launcher clip. Optionally use a compatible destination_track_id.",
     "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
     "inputSchema": {
       "type": "object", "additionalProperties": false, "required": ["project_id", "track_id", "clip_id"],
-      "oneOf": [{"required": ["start_beat"]}, {"required": ["scene_index", "destination_scene_index"]}],
+      "oneOf": [
+        {"required": ["start_beat"], "not": {"anyOf": [{"required": ["scene_index"]}, {"required": ["destination_scene_index"]}]}},
+        {"required": ["destination_scene_index"], "not": {"required": ["start_beat"]}}
+      ],
       "properties": {
         "project_id": {"type": "string"}, "track_id": {"type": "string"}, "clip_id": {"type": "string"},
         "destination_track_id": {"type": "string"},
@@ -1554,6 +1765,185 @@
     }
   },
   {
+    "name": "device_delete",
+    "description": "Delete a device from its root or nested chain in one Undo step. Use its ID from device_chain_list.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","device_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "device_layer_get",
+    "description": "Read a nested device layer or output chain's index, name and mixer by its chain ID from device_chain_list.",
+    "annotations": {"readOnlyHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id","chain_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "chain_id": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "device_layer_update",
+    "description": "Change a nested device layer's name, volume, pan or mute in one Undo step. Pan ranges from -1 to 1.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","chain_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "chain_id": {"type":"string"},
+        "name": {"type":"string","minLength":1,"maxLength":256},
+        "volume_db": {"type":"number","minimum":-120,"maximum":6},
+        "pan": {"type":"number","minimum":-1,"maximum":1},
+        "mute": {"type":"boolean"}
+      }
+    }
+  },
+  {
+    "name": "device_layer_move",
+    "description": "Move a parallel device layer to a zero-based index in the same device bank.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","chain_id","index"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "chain_id": {"type":"string"},
+        "index": {"type":"integer","minimum":0}
+      }
+    }
+  },
+  {
+    "name": "device_layer_delete",
+    "description": "Delete a parallel layer and the devices it contains in one Undo step.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","chain_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "chain_id": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "device_drum_pads_list",
+    "description": "List Drum Machine pads with their MIDI key, name and chain ID. By default returns pads with an existing chain. Set include_empty to list all keys, or pass key to inspect one pad.",
+    "annotations": {"readOnlyHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id","device_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"},
+        "key": {"type":"integer","minimum":0,"maximum":127},
+        "include_empty": {"type":"boolean"}
+      }
+    }
+  },
+  {
+    "name": "device_drum_pad_set",
+    "description": "Create a Drum Machine pad chain or rename an existing pad. Returns a chain ID that can accept devices. The pad is addressed by MIDI note number.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","device_id","key"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"},
+        "key": {"type":"integer","minimum":0,"maximum":127},
+        "name": {"type":"string","minLength":1,"maxLength":256}
+      }
+    }
+  },
+  {
+    "name": "device_sampler_update",
+    "description": "Edit a loaded single sample or a multisample zone in place, or set the Sampler device playback mode. Use resource_id, zone_index and playback mode choices from device_resources_get. Sample and loop positions use source seconds.",
+    "annotations": {"readOnlyHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","device_id","resource_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"},
+        "resource_id": {"type":"string"},
+        "zone_index": {"type":"integer","minimum":0},
+        "playback_mode": {"type":"string"},
+        "settings": {"type":"object","additionalProperties":false,"minProperties":1,"properties":{"root_key":{"type":"integer","minimum":0,"maximum":127},"sample_start_seconds":{"type":"number","minimum":0},"sample_end_seconds":{"type":"number","minimum":0},"loop_start_seconds":{"type":"number","minimum":0},"loop_end_seconds":{"type":"number","minimum":0},"loop_crossfade_seconds":{"type":"number","minimum":0},"gain_db":{"type":"number","minimum":-60,"maximum":24},"detune_semitones":{"type":"number","minimum":-64,"maximum":64},"loop_mode":{"enum":["off","loop","ping_pong"]}}}
+      }
+    }
+  },
+  {
+    "name": "device_resources_get",
+    "description": "Read Sampler and Convolution slots, loaded sample and zone settings, and available Sampler playback modes. Use the resource IDs to load or edit content.",
+    "annotations": {"readOnlyHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["track_id","device_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "device_sampler_load",
+    "description": "Replace a Sampler slot with a local audio file or a multisample constructed from local zones. Each zone can set root key, key range and velocity range.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","device_id","resource_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"},
+        "resource_id": {"type":"string"},
+        "path": {"type":"string"},
+        "root_key": {"type":"integer","minimum":0,"maximum":127},
+        "zones": {"type":"array","items":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"type":"string"},"root_key":{"type":"integer","minimum":0,"maximum":127},"low_key":{"type":"integer","minimum":0,"maximum":127},"high_key":{"type":"integer","minimum":0,"maximum":127},"low_velocity":{"type":"integer","minimum":0,"maximum":127},"high_velocity":{"type":"integer","minimum":0,"maximum":127}}},"maxItems":128}
+      }
+    }
+  },
+  {
+    "name": "device_convolution_load",
+    "description": "Load an installed Bitwig package impulse into a Convolution resource slot. Use the package vendor, name, numeric version and package-relative resource path.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","device_id","resource_id","vendor","package","version","path"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"},
+        "resource_id": {"type":"string"},
+        "vendor": {"type":"string"},
+        "package": {"type":"string"},
+        "version": {"type":"integer","minimum":1,"maximum":2147483647},
+        "path": {"type":"string"}
+      }
+    }
+  },
+  {
+    "name": "device_export_vst3_preset",
+    "description": "Export a hosted VST3's current state to a new absolute .vstpreset path. The audio engine must be connected.",
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","device_id","path"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "device_id": {"type":"string"},
+        "path": {"type":"string"}
+      }
+    }
+  },
+  {
     "name": "device_update",
     "description": "Change the name, activation or enabled state of a device in any chain on the track.",
     "annotations": {"readOnlyHint": false, "openWorldHint": false},
@@ -1749,6 +2139,66 @@
         "relative_value": {"type": "number", "minimum": -0.5, "maximum": 1, "description": "Use instead of value. Signed additive offset from -0.5 to +0.5, or multiplicative factor from 0 to 1."},
         "interpolation": {"enum": ["linear", "hold"], "description": "Optional for continuous points. Omit to preserve the existing interpolation."},
         "curve": {"type": "number", "minimum": -1, "maximum": 1, "description": "Optional outgoing curvature for continuous points. Omit to preserve the existing curvature."}
+      }
+    }
+  },
+  {
+    "name": "automation_replace_points",
+    "description": "Replace all free points on one track lane or all points in one automation clip in a single Undo step. An empty points array clears the selected curve. Sort points by increasing beat. Use project beats for a free lane and clip-local beats for clip automation.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","points"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "lane_id": {"type":"string"},
+        "mixer_parameter": {"enum":["volume","pan","mute","send"]},
+        "send_index": {"type":"integer","minimum":0},
+        "device_id": {"type":"string"},
+        "module_id": {"type":"string"},
+        "parameter_id": {"type":"string"},
+        "kind": {"enum":["double","boolean","enum"]},
+        "automation_clip_id": {"type":"string"},
+        "clip_id": {"type":"string"},
+        "scene_index": {"type":"integer","minimum":0},
+        "mode": {"enum":["absolute","additive","multiplicative"]},
+        "points": {"type":"array","maxItems":4096,"items":{"type":"object","additionalProperties":false,"required":["beat"],"oneOf":[{"required":["value"]},{"required":["relative_value"]}],"properties":{"beat":{"type":"number"},"value":{"type":"number","minimum":0,"maximum":1},"relative_value":{"type":"number","minimum":-1,"maximum":1},"interpolation":{"enum":["linear","hold"]},"curve":{"type":"number","minimum":-1,"maximum":1}}}}
+      }
+    }
+  },
+  {
+    "name": "automation_clip_create",
+    "description": "Create a standalone Arranger automation clip with its points in one Undo step. Choose a lane, mixer parameter or device parameter. The destination range must be unoccupied. Point beats are clip-local.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","start_beat","length_beats","points"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "lane_id": {"type":"string"},
+        "mixer_parameter": {"enum":["volume","pan","mute","send"]},
+        "send_index": {"type":"integer","minimum":0},
+        "device_id": {"type":"string"},
+        "module_id": {"type":"string"},
+        "parameter_id": {"type":"string"},
+        "kind": {"enum":["double","boolean","enum"]},
+        "start_beat": {"type":"number","minimum":0},
+        "length_beats": {"type":"number","exclusiveMinimum":0},
+        "points": {"type":"array","maxItems":4096,"items":{"type":"object","additionalProperties":false,"required":["beat"],"oneOf":[{"required":["value"]},{"required":["relative_value"]}],"properties":{"beat":{"type":"number"},"value":{"type":"number","minimum":0,"maximum":1},"relative_value":{"type":"number","minimum":-1,"maximum":1},"interpolation":{"enum":["linear","hold"]},"curve":{"type":"number","minimum":-1,"maximum":1}}}}
+      }
+    }
+  },
+  {
+    "name": "automation_clip_delete",
+    "description": "Delete a standalone Arranger automation clip and its points in one Undo step. Use lane and automation clip IDs from automation_list.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+    "inputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["project_id","track_id","lane_id","automation_clip_id"],
+      "properties": {
+        "project_id": {"type":"string"},
+        "track_id": {"type":"string"},
+        "lane_id": {"type":"string"},
+        "automation_clip_id": {"type":"string"}
       }
     }
   },

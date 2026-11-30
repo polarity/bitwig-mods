@@ -1,16 +1,22 @@
 package com.bitwig.mods.agentbridge;
 
+import bitwig.obf.aIt; // Drum Machine pad bank
 import com.bitwig.base.async.Pv;
 import com.bitwig.extension.api.project.mixer.Device;
 import com.bitwig.extension.api.project.mixer.DeviceChain;
+import com.bitwig.extension.api.project.parameter.Unit;
 import com.bitwig.flt.document.api.document.ApiDeviceChain;
+import com.bitwig.flt.document.api.document.ApiDrumPads;
+import com.bitwig.flt.document.api.document.ApiNestedDeviceChain;
 import com.bitwig.flt.document.api.document.ApiObject;
 import com.bitwig.flt.document.core.master.CmH;
 import com.bitwig.flt.document.core.master.device.KFW; // parallel chain container
 import com.bitwig.flt.document.core.master.device.Mv; // hosted plug-in
 import com.bitwig.flt.document.core.master.device.SRR; // nested chain slot
+import com.bitwig.flt.document.core.master.device.YVC; // chain bank
 import com.bitwig.flt.document.core.master.device.hKs; // plug-in output chain slot
 import com.bitwig.flt.document.core.master.device.k3K; // native device chain
+import com.bitwig.flt.document.core.master.device.ypF; // clears references to native chain slots
 import com.bitwig.flt.document.core.master.device.sgH; // native device
 import com.bitwig.flt.document.core.master.device.utt; // Bitwig-native device
 import com.bitwig.ramona.core.IqI;
@@ -82,6 +88,156 @@ final class DeviceChains {
         container.Bqk(layer);
         if (name != null) layer.byf(name);
         return chainInfo(wrap(layer, parent.model()), info);
+    }
+
+    Map<String, Object> drumPads(Entry device, Integer key, boolean includeEmpty) {
+        var bank = requireDrumPads(device.model());
+        var pads = new ArrayList<Object>();
+        int first = key == null ? 0 : key;
+        int last = key == null ? 127 : key;
+        for (int note = first; note <= last; note++) {
+            var chain = bank.byf(note);
+            if (chain != null || includeEmpty || key != null) pads.add(drumPadInfo(note, chain));
+        }
+        return fields("device_id", id.apply(device.model()), "pads", pads);
+    }
+
+    Map<String, Object> setDrumPad(Entry device, int key, String name) {
+        var bank = requireDrumPads(device.model());
+        if (device.model().zFd() || bank.zFd()) throw Arguments.invalid("The pad bank is read-only.");
+        boolean created = bank.byf(key) == null;
+        var pad = new ApiDrumPads(bank).getDrumPad(key);
+        if (created) pad.getDeviceChain(); // Bitwig creates a native nested chain on demand.
+        if (name != null) pad.setName(name);
+        var chain = bank.byf(key);
+        if (chain == null || chain.YQe() == null) {
+            throw new RequestError("drum_pad_unconfirmed", "Bitwig did not create the drum pad chain.");
+        }
+        var result = drumPadInfo(key, chain);
+        result.put("device_id", id.apply(device.model()));
+        result.put("created", created);
+        return result;
+    }
+
+    private Map<String, Object> drumPadInfo(int key, SRR slot) {
+        var chain = slot == null ? null : slot.YQe();
+        return fields("key", key, "name", slot == null ? null : slot.aH_(),
+                "chain_id", chain == null ? null : id.apply(chain),
+                "device_count", chain == null ? 0 : chain.IvP().size());
+    }
+
+    private static aIt drumPadBank(sgH device) {
+        Object primary = device.gru();
+        if (primary instanceof aIt bank) return bank;
+        return device instanceof utt nativeDevice ? DeviceResources.drumPadBank(nativeDevice) : null;
+    }
+
+    private static aIt requireDrumPads(sgH device) {
+        var bank = drumPadBank(device);
+        if (bank == null) throw Arguments.invalid("Choose a Drum Machine device.");
+        return bank;
+    }
+
+    Map<String, Object> delete(Entry device) {
+        var chain = device.chain().model();
+        if (device.model().zFd() || chain.zFd()) throw Arguments.invalid("The device or its chain is read-only.");
+        String deviceId = id.apply(device.model());
+        if (!chain.IvP().contains(device.model())) throw missing("device", deviceId);
+        chain.beI(device.model(), true);
+        if (chain.IvP().contains(device.model())) {
+            throw new RequestError("device_delete_refused", "Bitwig did not remove the device.");
+        }
+        return fields("device_id", deviceId, "deleted", true);
+    }
+
+    private static SRR slot(Chain chain) {
+        if (chain.model().L_() instanceof SRR slot && chain.owner() != null) {
+            return slot;
+        }
+        throw Arguments.invalid("Choose a nested device chain with a native layer slot.");
+    }
+
+    Map<String, Object> layerState(Chain chain) {
+        var layer = slot(chain);
+        int index = layer.Fhl() instanceof YVC bank ? bank.LYs().indexOf(layer) : -1;
+        var mixer = new ApiNestedDeviceChain(layer).getMixer();
+        Double volume = mixer == null ? null : mixer.getVolume().getValue(Unit.DECIBEL);
+        return fields("chain_id", id.apply(chain.model()), "owner_device_id", id.apply(chain.owner()),
+                "index", index < 0 ? null : index, "name", layer.aH_(),
+                "volume_db", volume == null || !Double.isFinite(volume) ? null : volume,
+                "pan", mixer == null ? null : mixer.getPan().getValue(Unit.PERCENTAGE_OF_RANGE) / 100,
+                "mute", mixer == null ? null : mixer.getMute().getValue());
+    }
+
+    Map<String, Object> updateLayer(Chain chain, String name, Double volume, Double pan, Boolean mute) {
+        var layer = slot(chain);
+        if (layer.zFd()) throw Arguments.invalid("The layer is read-only.");
+        var mixer = new ApiNestedDeviceChain(layer).getMixer();
+        if (mixer == null && (volume != null || pan != null || mute != null)) {
+            throw Arguments.invalid("This layer has no mixer.");
+        }
+        if (name != null) layer.byf(name);
+        if (volume != null) mixer.getVolume().setValue(volume, Unit.DECIBEL);
+        if (pan != null) mixer.getPan().setValue(pan * 100, Unit.PERCENTAGE_OF_RANGE);
+        if (mute != null) mixer.getMute().setValue(mute);
+        return layerState(chain);
+    }
+
+    Object moveLayer(CmH document, Chain chain, Arguments args) {
+        var layer = slot(chain);
+        var bank = parallelBank(layer);
+        int before = bank.LYs().indexOf(layer);
+        int destination = args.integer("index", 0, bank.LYs().size() - 1);
+        if (before == destination) return layerState(chain);
+        var result = new CompletableFuture<Object>();
+        bank.Gef(List.of(layer), destination > before ? destination + 1 : destination, false, new Pv() {
+            @Override public void taskCompleted() {
+                document.waj().asyncExec(() -> {
+                    try {
+                        if (layer.Fhl() != bank || bank.LYs().indexOf(layer) != destination) {
+                            throw new RequestError("layer_move_refused", "Bitwig did not move the layer to that position.");
+                        }
+                        result.complete(layerState(chain));
+                    } catch (Throwable failure) {
+                        result.completeExceptionally(failure);
+                    }
+                });
+            }
+
+            @Override public void beI(Exception failure) {
+                AgentBridge.MOD.log("could not move layer", failure);
+                result.completeExceptionally(new RequestError("layer_move_failed", "Bitwig could not move the layer."));
+            }
+        });
+        return result;
+    }
+
+    Map<String, Object> deleteLayer(Chain chain) {
+        var layer = layerForDeletion(chain);
+        var bank = parallelBank(layer);
+        String chainId = id.apply(chain.model());
+        bank.yy();
+        try {
+            ypF.beI(layer);
+            bank.beI(layer, true);
+        } finally {
+            bank.waK();
+        }
+        if (bank.LYs().contains(layer)) {
+            throw new RequestError("layer_delete_refused", "Bitwig did not remove the layer.");
+        }
+        return fields("chain_id", chainId, "deleted", true);
+    }
+
+    SRR layerForDeletion(Chain chain) {
+        var layer = slot(chain);
+        parallelBank(layer);
+        return layer;
+    }
+
+    private static KFW parallelBank(SRR layer) {
+        if (layer.Fhl() instanceof KFW bank && bank.LYs().contains(layer) && !layer.zFd()) return bank;
+        throw Arguments.invalid("Choose an editable layer in a parallel device bank.");
     }
 
     Object move(CmH document, Entry source, Chain destination, int index) {
@@ -156,6 +312,15 @@ final class DeviceChains {
                 var slot = nativeDevice.iUU(key);
                 if (slot != null) appendSlots(result, device, slot.LYs());
             }
+        }
+        var pads = drumPadBank(device);
+        if (pads != null) {
+            var occupied = new ArrayList<SRR>();
+            for (int key = 0; key <= 127; key++) {
+                var pad = pads.byf(key);
+                if (pad != null) occupied.add(pad);
+            }
+            appendSlots(result, device, occupied);
         }
         return result;
     }
