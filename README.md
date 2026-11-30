@@ -34,7 +34,7 @@ pop-up browser.
 | [Browser: Remember Live Preview](popup-live-preview/README.md) | A saved Live Preview choice or a fixed starting state for the Pop-up Browser. |
 | [Devices: Lock States](lock-states/README.md) | Project-saved native-device states with note assignments, note labels, flexible chain recall and shared parent ownership. [Release 0.1.0](https://github.com/polarity/bitwig-mods/releases/tag/lock-states-v0.1.0). |
 | [Project: Agent Bridge](agent-bridge/README.md) | Local CLI and MCP tools for reading and editing the active project. Tester build for Windows and Bitwig Studio 6.1.7. |
-| [Tutorial Log](grid-tutorial-log/README.md) | Live project journal with timestamped track, clip, note, device, transport loop and Grid edits stored alongside the project. |
+| [Production Logger](production-logger/README.md) | Live project journal with timestamped track, clip, note, device, transport loop and Grid edits stored alongside the project. |
 | [Mixer: Multi Bus EQ](multi-bus-eq/README.md) | Edit native EQ-5 devices in one window, compare colored spectra and link inverse curves. [Prerelease 0.1.0-dev.14](https://github.com/polarity/bitwig-mods/releases/tag/multi-bus-eq-v0.1.0-dev.14). |
 
 ## Install

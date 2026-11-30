@@ -9,7 +9,7 @@ This repository develops Polarity's application mods for Bitwig Studio. Authors 
 | Design or troubleshoot a native mod window | [Window layout and host checks](docs/mod-development.md#design-and-test-a-resizable-mod-window) for control grouping, spacing, resize behavior and package regressions. |
 | Work on an existing mod | [Scale Fold](scale-fold/README.md), [Step Sequencer](step-sequencer/README.md), [Note Intervals](note-intervals/README.md), [Chord Tools](chord-tools/README.md), [Repitch Transpose](repitch-transpose/README.md), [Shape Amounts](shape-amounts/README.md), [External Audio Editor](external-audio-editor/README.md), [Scalpel Stem Separation](scalpel-stems/README.md), [Dettato Audio to MIDI](dettato-audio-to-midi/README.md), [Remember Live Preview](popup-live-preview/README.md), [Lock States](lock-states/README.md), or [Multi Bus EQ](multi-bus-eq/README.md). Each mod directory contains its own `mod.json`, `build.json`, and `src/`. |
 | Work on the local project CLI or MCP bridge | [Agent Bridge](agent-bridge/README.md). |
-| Work on the project tutorial recorder | [Tutorial Log](grid-tutorial-log/README.md). |
+| Work on the project tutorial recorder | [Production Logger](production-logger/README.md). |
 | Build or verify release ZIPs | [Release guide](docs/releasing.md) and [local build script](tools/build_releases.py). |
 | Publish mods for Patchbay Launcher or configure a fork | Follow the [shared packaging manifest](docs/patchbay-launcher.md#mods). |
 | Install native devices or modulators | [Polarity's Bitwig Devices](https://github.com/polarity/bitwig-devices#install). Patchbay registers these through **Framework: Nitro Devices** (`custom-device-registrar`). |
