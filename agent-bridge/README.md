@@ -1,7 +1,7 @@
 # Project: Agent Bridge
 
-Tester build **0.1.0-dev.65** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
-**0.36.0-dev.16**. The mod connects a local CLI and MCP clients to the active
+Tester build **0.1.0-dev.71** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
+**0.36.0-dev.17**. The mod connects a local CLI and MCP clients to the active
 Bitwig project through the native document model.
 
 See the [coverage inventory](COVERAGE.md) for individual capabilities,
@@ -119,6 +119,12 @@ python $agent --no-production-wiki mcp
 
 ## Project tools
 
+Use `project_snapshot` for a paged overview. Pass `track_ids` to select
+tracks, `detail: "clips"` to include Arranger and Launcher clips, or
+`detail: "production"` to add short event previews, top-level devices and
+automation lane summaries. The returned IDs work with the dedicated tools.
+The result reports counts so additional detail can be fetched when needed.
+
 | Area | Read | Write |
 | --- | --- | --- |
 | Project | Saved path, tempo, meter, global key, metadata, track hierarchy, cue markers, scene count and export status | New project tab, open, save, Save As, Collect and Save, export WAV mixdowns and stems, edit tempo, meter, global key, title, artist, comment and cue markers |
@@ -132,6 +138,8 @@ python $agent --no-production-wiki mcp
 | Automation | Parameter lanes, free track points and absolute, additive or multiplicative clip curves | Create lanes and relative modulation routes, and set, move or delete points on native curves |
 | Scenes and slots | IDs, order, names and colors, plus slot contents, playback and stop button state | Add, edit, move, duplicate, delete and launch scenes, launch individual clips and set stop buttons |
 | Devices | Stock device catalog, ordered nested device chains, direct native parameters with display text and enum choices, Grid-module panel controls of Polymer, Filter+ and Sweep, modulators and their parameters | Add layers, insert devices or load a local `.bwpreset` into a chain, move devices on the same track, edit names, activation, bypass and supported parameters, add, configure and delete modulators and map them to device, Grid-module or mixer parameters |
+| [Drum Machine pads](#drum-machine-pads) | Pad keys, names, chain IDs and device counts | Create or rename a pad and populate its chain with devices |
+| [Sampler resources](#sampler-resources) | Loaded samples, multisample zones, regions, gain, tuning and available playback modes | Load local samples, edit a single sample or one zone, and switch the device playback mode |
 | Grid | Stock module catalog, live modules, geometry, input and output ports, cables and scalar parameters, slot modules of Polymer, Filter+ and Sweep and their choices | Create Poly Grid, FX Grid or Note Grid, add, move or remove modules, rewire cables, set module parameters and switch the slot modules of Polymer, Filter+ and Sweep |
 | Modulators | Stock modulator catalog, installed modulators, outputs and parameter mappings | Add native modulators to tracks or devices and create, update or delete direct modulation mappings |
 
@@ -439,6 +447,9 @@ a null Undo label. Read the history again after making or reversing an edit.
 
 ## Transport and project tabs
 
+Use `groove_get` and `groove_set` for the project's global Groove switch,
+shuffle, accent amount and accent phase. All numeric values are percentages.
+
 Use `transport_get` to read the playhead, playback start, playing and recording
 state, and Arranger loop. The `playing_on_engine` field reports playback on the
 audio engine. Play and Stop wait for the engine to acknowledge the state change.
@@ -646,6 +657,13 @@ in a separate plug-in process are outside this tool's scope.
 
 ## Library, saving and export
 
+- `project_save_copy` creates a new native project folder with media and
+  captured plug-in state while keeping the active project path. Supply an
+  absolute `.bwproject` path inside the new folder.
+- `project_export_dawproject` writes a new archive with media.
+  `project_import_dawproject` appends a local archive in one Undo step.
+  Embedded media and external media beside the archive are supported.
+
 Use `preset_search` or `sample_search` with a case-insensitive `query` on the
 filename stem. Omit `query` to browse. By default the tools scan local Bitwig
 library directories. Supply `roots` to search specific absolute directories.
@@ -727,6 +745,22 @@ and depend on the current group hierarchy.
 
 ## Clip copies, playback and scenes
 
+To copy an Arranger clip into an empty Launcher slot, call `clip_duplicate`
+with its Arranger `clip_id` and `destination_scene_index`. Supply
+`destination_track_id` for a compatible destination on another track.
+For a copy within the Launcher, include the source `scene_index`.
+
+- `launcher_track_stop` stops Launcher playback on a single track, with
+  optional immediate timing. `launcher_track_return_to_arranger` switches
+  the track back to Arranger playback.
+- `launcher_slot_settings_get` returns the regular launch settings and their
+  native choices. Use `launcher_slot_settings_set` with the clip ID to edit
+  launch quantization, mode, loop reference and Next Action in one Undo step.
+- `clip_note_expressions_get` reads an individual MIDI note's gain, pan,
+  pitch, timbre and pressure curves. Supply an `expressions` object on a note
+  in `clip_add_notes` or `clip_edit_notes` to replace named curves. Point
+  beats are relative to the note. An empty point array clears that curve.
+
 Use `clip_duplicate` with the source clip ID. In the Arranger, supply the
 destination `start_beat`. In the Launcher, supply the source `scene_index`
 and `destination_scene_index`. Either view accepts an optional compatible
@@ -758,6 +792,9 @@ quantization is pending. Use `launcher_slot_set_stop_button` on an empty
 slot to control whether launching that scene stops an active clip on its track.
 
 ## Audio events, fades and stretch
+
+`clip_append_audio_event` inserts a local WAV in a free range of an existing
+audio clip. Use clip-local beats and include `scene_index` for a Launcher clip.
 
 Use `clip_get` to find an audio clip's event IDs. It also reports the clip and
 event fades and each event's source offset in seconds. Call `clip_audio_event_get`
@@ -855,6 +892,13 @@ regions. Native overlap handling can split a region and assign new IDs.
 
 ## Device chains and modulation
 
+Use `device_delete` for a root or nested device and `device_layer_get`,
+`device_layer_update`, `device_layer_move` and `device_layer_delete` for
+parallel layers. Get the device and chain IDs with `device_chain_list`.
+`device_resources_get` lists Sampler and Convolution resources with their IDs.
+`device_convolution_load` takes an installed impulse's package identity and
+relative resource path.
+
 Use `device_chain_list` to get a track's root chain, its devices in order, and
 each device's child chains, including fixed slots such as FX and Note FX.
 Use `device_chain_add` to create a layer in a parallel container such as
@@ -878,6 +922,57 @@ Omit `device_id` to use the track's modulator grid. For a different target
 device in the source's native modulation scope, pass `target_device_id`.
 Supported modulation targets are continuous parameters exposed by
 Bitwig-native devices, Grid modules of those devices and the track mixer.
+
+### Drum Machine pads
+
+1. Find the Drum Machine's `device_id` with `device_chain_list`.
+2. Call `device_drum_pads_list` with the track and device IDs. It returns
+   pads with a chain by default. Pass a MIDI `key` from 0 to 127 to inspect one
+   pad, or use `include_empty: true` to list all 128 keys. A pad without a
+   chain returns `chain_id: null`.
+3. Call `device_drum_pad_set` with the same IDs, the active `project_id`,
+   a MIDI key and an optional name. For example, use `key: 36` and
+   `name: "Kick"`. Calling it again for key 36 edits that pad.
+4. Pass the returned `chain_id` to `device_add_native`, `device_add_plugin`
+   or `device_load_preset`. To load a sample, insert a Sampler and use the
+   returned Sampler `device_id` for its resource calls.
+
+### Sampler resources
+
+Use `device_resources_get` to find the Sampler's `resource_id`, current
+sample settings and `playback_mode_choices` when the device exposes them.
+`device_sampler_load` takes an absolute local path for a single sample or
+a list of zones with key and velocity ranges.
+
+`device_sampler_update` takes the project, track, device and resource IDs.
+Place sample edits under `settings`. For a multisample, also pass the
+zero-based `zone_index` returned by `device_resources_get`. The top-level
+`playback_mode` applies to the device and can be set on its own or in the
+same Undo step as sample edits.
+
+For example, add the following arguments to the ID fields to set a loop on
+a single loaded sample at least one second long.
+
+```json
+{
+  "playback_mode": "textures",
+  "settings": {
+    "sample_start_seconds": 0.1,
+    "sample_end_seconds": 0.9,
+    "loop_start_seconds": 0.25,
+    "loop_end_seconds": 0.75,
+    "loop_crossfade_seconds": 0.05,
+    "loop_mode": "ping_pong",
+    "gain_db": -6,
+    "detune_semitones": 1.25,
+    "root_key": 40
+  }
+}
+```
+
+Sample and loop positions are measured from the start of the source file.
+Crossfade is a duration in seconds. Loop modes are `off`, `loop` and
+`ping_pong`. Read the returned settings to confirm the edit.
 
 ### Device parameter values and enum choices
 
@@ -968,6 +1063,9 @@ single mapping and keeps the modulator.
 ```
 
 ### Hosted plug-ins
+
+`device_export_vst3_preset` writes the hosted plug-in's current state to a new
+`.vstpreset` file with the audio engine connected.
 
 Use `plugin_catalog` to search Bitwig's scanned CLAP and VST3 entries by name or
 ID. Pass its exact `format` and `plugin_id` to `device_add_plugin`. Use a
@@ -1115,6 +1213,16 @@ a fresh device. `device_slot_set` refuses such a slot.
 
 ## Automation
 
+- `automation_clip_create` writes a standalone Arranger automation clip and
+  its points in one Undo step. Choose a mixer parameter, device parameter or
+  existing lane ID. The destination range must be free. Point beats are
+  relative to the new clip.
+- `automation_replace_points` replaces all points in one free track curve
+  or one automation clip. Send an empty array to clear that curve. Existing
+  automation clips on the track are preserved when replacing free points.
+- `automation_clip_delete` removes one standalone Arranger automation clip.
+  Use the lane and clip IDs from `automation_list`.
+
 1. Call `automation_list` with a track ID to get its lane IDs and automation
    clips. Existing standalone automation clips have their own IDs.
 2. Use `automation_get_points` with a lane ID. For a clip curve, add its
@@ -1187,6 +1295,36 @@ selected project's document thread. Agent clients share the schemas packaged
 with the CLI in `client/tools.json`.
 
 ## Validation
+
+### Drum Machine and Sampler smoke test
+
+Run [live_smoke.py](test/live_smoke.py) with the packaged client, the live
+endpoint and an existing output directory.
+
+```powershell
+python agent-bridge/test/live_smoke.py --client $agent --endpoint $endpoint --out $out --drum-sampler-only
+```
+
+The test creates its own project, generates a WAV and renders a note through
+the pad's nested Sampler. It verifies pad chains, Undo/Redo, Sampler values,
+invalid-input rejection, isolation between multisample zones and reopening.
+The dev.71 run passed on Windows Bitwig 6.1.7 with Patchbay 0.36.0-dev.17 and
+printed `DRUM_SAMPLER_OK`. See [coverage](COVERAGE.md#devices-automation-and-interface)
+for the tested scope.
+
+### Other smoke tests
+
+- `--project-workflows-only` exercises Launcher controls, note curves, Groove,
+  device layers, Sampler loading, snapshots, audio-event insertion,
+  DAWproject interchange and native project copies.
+- `--hosted-copy-only` checks that a VST3 parameter edit made immediately
+  before copying a project survives reopening. The default fixture is
+  Polarity-RES with its Mix parameter. Pass `--plugin-name` and
+  `--plugin-parameter` to choose another installed VST3 with a continuous
+  parameter.
+- `--clip-automation-authoring-only` checks Arranger-to-Launcher copies,
+  attached automation, bulk point replacement, standalone automation clips,
+  Undo/Redo and reopening.
 
 The Windows 6.1.7 build passed Patchbay preparation and the live smoke test
 with the packaged client. The test covers track automation, automation in

@@ -71,13 +71,24 @@ final class NativeAutomation {
     List<Object> list() {
         var result = new ArrayList<>();
         for (eIn lane : lanes()) {
-            var relative = RelativeAutomation.resolve(lane.qGB());
-            result.add(fields("id", id.apply(lane), "name", lane.aH_(),
-                    "mode", RelativeAutomation.mode(relative).label,
-                    "parameter_name", relative == null ? lane.aH_() : relative.parameter().neH().aH_(),
-                    "track_point_count", points(lane.tWW().Fhl()).size(), "automation_clips", listClips(lane)));
+            var summary = laneSummary(lane);
+            summary.put("automation_clips", listClips(lane));
+            result.add(summary);
         }
         return result;
+    }
+
+    void addSnapshot(Map<String, Object> track, int limit) {
+        var owned = lanes();
+        track.put("automation_lane_count", owned.size());
+        track.put("automation_lanes", owned.stream().limit(limit).map(this::laneSummary).toList());
+    }
+
+    private Map<String, Object> laneSummary(eIn lane) {
+        var relative = RelativeAutomation.resolve(lane.qGB());
+        return fields("id", id.apply(lane), "name", lane.aH_(), "mode", RelativeAutomation.mode(relative).label,
+                "parameter_name", relative == null ? lane.aH_() : relative.parameter().neH().aH_(),
+                "track_point_count", points(lane.tWW().Fhl()).size());
     }
 
     List<Map<String, Object>> listClips(eIn lane) {
@@ -253,11 +264,7 @@ final class NativeAutomation {
 
     Supplier<Object> set(Target target, Arguments args) {
         double beat = beat(target, args);
-        double value = bpmRange == null ? target.mode().value(args) : bpmRange.beI(args.number("bpm", 20, 666));
-        if (target.parameterRange() != null) {
-            var range = target.parameterRange();
-            value = RelativeRouting.BaseScale.of(range).normalized(range.Gef(value));
-        }
+        double value = pointValue(target, args);
         BrN curve = target.curve();
         oq1 existing = pointAt(curve, beat, null);
         NSu factory = curve == null ? target.address().LYs() : curve.bT_();
@@ -342,6 +349,14 @@ final class NativeAutomation {
     }
 
     Supplier<Object> createArrangerClip(Target target, double start, double length) {
+        return createArrangerClip(target, start, length, List.of());
+    }
+
+    Supplier<Object> createArrangerClip(Target target, double start, double length, Arguments args) {
+        return createArrangerClip(target, start, length, parsePoints(target, args, 0, length));
+    }
+
+    private Supplier<Object> createArrangerClip(Target target, double start, double length, List<oq1> points) {
         var lane = target.lane();
         if (lane != null) for (Object item : lane.tWW().beI()) {
             if (item instanceof eOj clip && clip.ie() < start + length && start < clip.oiY()) {
@@ -357,8 +372,62 @@ final class NativeAutomation {
                     || !arranger.beI().contains(clip)) {
                 throw new RequestError("automation_clip_unconfirmed", "Bitwig did not insert the automation clip.");
             }
-            return clipInfo(new AutomationClip(clip, null));
+            for (oq1 point : points) insert(clip.mEL(), point);
+            var result = clipInfo(new AutomationClip(clip, null));
+            result.put("lane_id", id.apply(destination));
+            return result;
         };
+    }
+
+    Supplier<Object> replacePoints(Target target, Arguments args) {
+        var replacement = parsePoints(target, args, target.clipLocal() ? -MAX_BEAT : 0, MAX_BEAT);
+        return () -> {
+            Target destination = target.curve() == null && !replacement.isEmpty() ? materialize(target) : target;
+            BrN curve = destination.curve();
+            if (curve != null) {
+                for (oq1 point : points(curve)) curve.beI((jSU) point);
+                for (oq1 point : replacement) insert(curve, point);
+            }
+            var result = scope(destination);
+            result.put("point_count", points(curve).size());
+            return result;
+        };
+    }
+
+    private List<oq1> parsePoints(Target target, Arguments args, double minimum, double maximum) {
+        BrN curve = target.curve();
+        NSu factory = curve == null ? target.address().LYs() : curve.bT_();
+        if (factory == null) throw Arguments.invalid("This automation lane has no value range.");
+        var result = new ArrayList<oq1>();
+        double previous = Double.NEGATIVE_INFINITY;
+        for (var item : args.array("points", 4096)) {
+            if (!item.isJsonObject()) throw Arguments.invalid("Each point must be an object.");
+            var point = new Arguments(item.getAsJsonObject());
+            point.only("beat", "value", "relative_value", "interpolation", "curve");
+            double beat = aoP.beI(point.number("beat", minimum, maximum));
+            if (beat <= previous) throw Arguments.invalid("Point beats must increase after Bitwig's beat rounding.");
+            previous = beat;
+            var interpolation = switch (point.string("interpolation", "linear")) {
+                case "hold" -> r1.beI;
+                case "linear" -> r1.Gef;
+                default -> throw Arguments.invalid("interpolation must be hold or linear.");
+            };
+            double bend = point.has("curve") ? point.number("curve", -1, 1) : 0;
+            if (!(factory.beI(beat, pointValue(target, point), interpolation, bend) instanceof oq1 nativePoint)) {
+                throw Arguments.invalid("This automation value range does not accept points.");
+            }
+            if (!(nativePoint instanceof aus) && (point.has("interpolation") || point.has("curve"))) {
+                throw Arguments.invalid("This automation value range has fixed interpolation.");
+            }
+            result.add(nativePoint);
+        }
+        return result;
+    }
+
+    private double pointValue(Target target, Arguments args) {
+        double value = bpmRange == null ? target.mode().value(args) : bpmRange.beI(args.number("bpm", 20, 666));
+        var range = target.parameterRange();
+        return range == null ? value : RelativeRouting.BaseScale.of(range).normalized(range.Gef(value));
     }
 
     Supplier<Object> deleteArrangerClip(Target target) {

@@ -5392,12 +5392,341 @@ def test_cue_reorder(rpc, base, wav):
     print("CUE_REORDER_OK global and track scope, nested groups, untouched tracks and cues, Undo and rollback")
 
 
+def test_project_workflows(rpc, base, out, name, wait_for_project):
+    keys = rpc("track_add", **base, kind="instrument", name="Keys/Lead")["id"]
+    owner = dict(base, track_id=keys)
+    scene = rpc("scene_add", **base, name="Bridge Launch")["scene_index"]
+    slot = dict(owner, scene_index=scene)
+    note = {"key": 60, "start_beat": 0, "length_beats": 2,
+            "expressions": {"pitch": [{"beat": 0, "value": 0, "interpolation": "hold"},
+                                      {"beat": 0.5, "value": 1, "bend": 0.3}],
+                            "pressure": [{"beat": 0, "value": 0.6}]}}
+    arranger = rpc("clip_add_notes", **owner, start_beat=0, name="Arranged", length_beats=8, notes=[note])
+    launcher = rpc("clip_add_notes", **slot, name="Launched", length_beats=8, notes=[note])
+    for locator, clip in ((owner, arranger), (slot, launcher)):
+        source = dict(locator, clip_id=clip["id"])
+        event, = rpc("clip_get", **source)["events"]
+        address = dict(source, note_id=event["id"])
+        curves = rpc("clip_note_expressions_get", **address)["expressions"]
+        assert abs(curves["pitch"]["points"][1]["value"] - 1) < 0.001, curves
+        assert curves["pitch"]["points"][0]["interpolation"] == "hold"
+        assert abs(curves["pressure"]["points"][0]["value"] - 0.6) < 0.001
+        rpc("clip_edit_notes", **source, updates=[{"note_id": event["id"], "expressions": {"pressure": []}}])
+        updated = rpc("clip_note_expressions_get", **address)["expressions"]
+        assert updated["pitch"] == curves["pitch"] and updated["pressure"]["point_count"] == 0
+        rpc("project_undo", **base, expected_label="Agent: Edit Clip Notes")
+        assert rpc("clip_note_expressions_get", **address)["expressions"] == curves
+
+    original = rpc("launcher_slot_settings_get", **slot)
+    rpc("launcher_slot_settings_set", **slot, clip_id="stale", launch_quantization="off", error="No clip matches")
+    settings = rpc("launcher_slot_settings_set", **slot, clip_id=launcher["id"], launch_quantization="off",
+                   quantize_to_loop=not original["quantize_to_loop"])
+    assert settings["launch_quantization"] == "off"
+    assert settings["quantize_to_loop"] != original["quantize_to_loop"]
+    rpc("project_undo", **base, expected_label="Agent: Edit Launcher Settings")
+    assert rpc("launcher_slot_settings_get", **slot) == original
+    rpc("project_redo", **base, expected_label="Redo Agent: Edit Launcher Settings")
+    assert rpc("launcher_slot_settings_get", **slot) == settings
+
+    def wait_for_playing(expected):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if rpc("launcher_slot_get", **slot)["playing"] == expected:
+                return
+            time.sleep(0.1)
+        raise AssertionError(f"Expected Launcher playing={expected}")
+
+    activate_test_engine(rpc, base)
+    rpc("clip_update", **slot, clip_id=launcher["id"], loop_enabled=True)
+    rpc("transport_play", **base)
+    try:
+        rpc("launcher_slot_launch", **slot)
+        wait_for_playing(True)
+        rpc("launcher_track_stop", **owner, immediate=True)
+        wait_for_playing(False)
+        rpc("launcher_slot_launch", **slot)
+        wait_for_playing(True)
+        rpc("launcher_track_stop", **owner)
+        wait_for_playing(False)
+        rpc("launcher_slot_launch", **slot)
+        wait_for_playing(True)
+        rpc("launcher_track_return_to_arranger", **owner)
+        wait_for_playing(False)
+    finally:
+        rpc("transport_stop", **base)
+
+    groove = rpc("groove_set", **base, enabled=True, shuffle_percent=30, accent_percent=25, accent_phase_percent=40)
+    assert groove["enabled"]
+    assert all(abs(groove[key] - value) < 0.1 for key, value in
+               [("shuffle_percent", 30), ("accent_percent", 25), ("accent_phase_percent", 40)]), groove
+    assert rpc("groove_get", **base) == groove
+    snapshot = rpc("project_snapshot", **base, track_ids=[keys], detail="production", item_limit=1)
+    track, = snapshot["tracks"]
+    assert snapshot["track_count"] == 1 and track["id"] == keys
+    assert track["arranger_clips"][0]["id"] == arranger["id"]
+    assert track["arranger_clips"][0]["events"][0]["key"] == 60
+    assert rpc("project_snapshot", **base, track_ids=[keys], track_offset=1)["tracks"] == []
+
+    layer_device = rpc("device_add_native", **owner, device_name="Instrument Layer")["id"]
+    first = rpc("device_chain_add", **owner, device_id=layer_device, name="First")
+    second = rpc("device_chain_add", **owner, device_id=layer_device, name="Second")
+    layer = dict(owner, chain_id=second["id"])
+    updated = rpc("device_layer_update", **layer, name="Moved", volume_db=-6, pan=0.25, mute=True)
+    assert updated["name"] == "Moved" and updated["mute"] and abs(updated["volume_db"] + 6) < 0.01
+    assert rpc("device_layer_move", **layer, index=0)["index"] == 0
+    nested = rpc("device_add_native", **owner, chain_id=first["id"], device_name="Sampler")["id"]
+    assert rpc("device_delete", **owner, device_id=nested)["deleted"]
+    rpc("project_undo", **base, expected_label="Agent: Delete Device")
+    assert rpc("device_layer_delete", **layer)["deleted"]
+    rpc("project_undo", **base, expected_label="Agent: Delete Device Layer")
+    device, = rpc("device_chain_list", **owner)["chain"]["devices"]
+    restored_layers = {item["name"]: item for item in device["chains"]}
+    assert rpc("device_layer_get", **owner, chain_id=restored_layers["Moved"]["id"])["mute"]
+    restored_sampler, = restored_layers["First"]["devices"]
+
+    wav = out / f"{name} resource.wav"
+    with wave.open(str(wav), "wb") as output:
+        output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+        output.writeframes(b"\x00\x00" * 24000)
+    sampler = dict(owner, device_id=restored_sampler["id"])
+    resource, = rpc("device_resources_get", **sampler)["samplers"]
+    sampler["resource_id"] = resource["resource_id"]
+    loaded = rpc("device_sampler_load", **sampler, path=str(wav), root_key=61)
+    assert loaded["mode"] == "single" and loaded["sample"]["root_key"] == 61
+    multi = rpc("device_sampler_load", **sampler, zones=[{"path": str(wav), "low_key": 45, "high_key": 71}])
+    assert multi["mode"] == "multisample" and multi["zones"][0]["low_key"] == 45
+
+    audio = rpc("track_add", **base, kind="audio", name="Two Events")["id"]
+    audio_owner = dict(base, track_id=audio)
+    audio_clip = rpc("clip_import_audio", **audio_owner, path=str(wav), start_beat=0)["id"]
+    audio_source = dict(audio_owner, clip_id=audio_clip)
+    rpc("clip_update", **audio_source, loop_start_beat=0, loop_length_beats=4)
+    rpc("clip_append_audio_event", **audio_source, path=str(wav), start_beat=2)
+    assert rpc("clip_get", **audio_source)["event_count"] == 2
+
+    original_path = rpc("project_get")["path"]
+    copy = out / f"{name} Copy" / "Backup.bwproject"
+    copied = rpc("project_save_copy", **base, path=str(copy))
+    assert copy.is_file() and copied["media_files"] >= 1
+    assert rpc("project_get")["path"] == original_path
+    archive = out / f"{name}.dawproject"
+    assert rpc("project_export_dawproject", **base, path=str(archive))["embedded_files"] >= 1
+    original_tracks = rpc("project_get")["tracks"]
+    assert rpc("project_import_dawproject", **base, path=str(archive))["imported"]
+    imported_tracks = rpc("project_get")["tracks"]
+    assert len(imported_tracks) > len(original_tracks)
+    assert {item["id"] for item in original_tracks} <= {item["id"] for item in imported_tracks}
+    rpc("project_undo", **base, expected_label="Agent: Import DAWproject")
+    assert [item["name"] for item in rpc("project_get")["tracks"]] == [item["name"] for item in original_tracks]
+    assert rpc("project_open", path=str(copy))["opened"]
+    reopened = wait_for_project(lambda result: result["path"] == str(copy))
+    restored, = [track for track in reopened["tracks"] if track["name"] == "Two Events"]
+    scope = {"project_id": reopened["project_id"], "track_id": restored["id"]}
+    restored_clip, = rpc("clips_list", **scope)["items"]
+    assert rpc("clip_get", **scope, clip_id=restored_clip["id"])["event_count"] == 2
+    print("PROJECT_WORKFLOWS_OK launcher, note expressions, Groove, device layers, Sampler, snapshot and project files",
+          flush=True)
+
+
+def test_clip_and_automation_authoring(rpc, base, out, name, wait_for_project):
+    keys = rpc("track_add", **base, kind="instrument", name="Copy Source")["id"]
+    owner = dict(base, track_id=keys)
+    scene = rpc("scene_add", **base, name="Copy Destination")["scene_index"]
+    note = {"key": 60, "start_beat": 1, "length_beats": 0.5}
+    source = rpc("clip_add_notes", **owner, start_beat=8, name="Source Notes", length_beats=4, notes=[note])
+    locator = dict(owner, clip_id=source["id"])
+    curve = [{"beat": 0, "value": 0.25, "interpolation": "hold"}, {"beat": 2, "value": 0.75}]
+    rpc("automation_replace_points", **locator, mixer_parameter="pan", points=curve)
+    copy = rpc("clip_duplicate", **locator, destination_scene_index=scene)
+    slot = dict(owner, scene_index=scene)
+    assert copy["id"] != source["id"] and copy["length_beats"] == source["length_beats"]
+    event, = rpc("clip_get", **slot, clip_id=copy["id"])["events"]
+    assert event["key"] == 60 and event["start_beat"] == 1
+    lane, = rpc("automation_list", **owner)["lanes"]
+    copy_scope = dict(slot, clip_id=copy["id"], lane_id=lane["id"])
+    assert [point["value"] for point in rpc("automation_get_points", **copy_scope)["points"]] == [0.25, 0.75]
+    rpc("clip_duplicate", **locator, destination_scene_index=scene, error="occupied")
+    rpc("project_undo", **base, expected_label="Agent: Duplicate Clip")
+    assert rpc("launcher_slot_get", **slot)["clip_id"] is None
+    rpc("project_redo", **base, expected_label="Redo Agent: Duplicate Clip")
+    assert rpc("launcher_slot_get", **slot)["clip_id"]
+    assert rpc("clip_get", **locator)["events"][0]["key"] == 60
+
+    wav = out / f"{name} Loop.wav"
+    with wave.open(str(wav), "wb") as output:
+        output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+        output.writeframes(b"\x00\x00" * 24000)
+    audio_source = rpc("track_add", **base, kind="audio", name="Copy Audio Source")["id"]
+    audio_destination = rpc("track_add", **base, kind="audio", name="Copy Audio Destination")["id"]
+    recording = rpc("clip_import_audio", **base, track_id=audio_source, start_beat=4, path=str(wav))
+    copied_audio = rpc("clip_duplicate", **base, track_id=audio_source, clip_id=recording["id"],
+                       destination_track_id=audio_destination, destination_scene_index=scene)
+    clip_data = rpc("clip_get", **base, track_id=audio_destination, clip_id=copied_audio["id"], scene_index=scene)
+    audio_event, = clip_data["events"]
+    assert clip_data["length_beats"] == recording["length_beats"] and audio_event["start_beat"] == 0
+
+    lane_target = dict(owner, mixer_parameter="volume")
+    free = rpc("automation_replace_points", **lane_target, points=[{"beat": 4, "value": 0.5}])
+    lane_scope = dict(owner, lane_id=free["lane_id"])
+    clip = rpc("automation_clip_create", **lane_scope, start_beat=16, length_beats=4, points=curve)
+    scope = dict(lane_scope, automation_clip_id=clip["id"])
+    assert clip["start_beat"] == 16 and clip["point_count"] == 2
+    rpc("automation_clip_create", **lane_scope, start_beat=17, length_beats=4, points=curve, error="overlaps")
+    rpc("automation_replace_points", **scope, points=curve[::-1], error="increase")
+    assert rpc("automation_get_points", **scope)["point_count"] == 2
+    assert rpc("automation_replace_points", **lane_scope, points=[])["point_count"] == 0
+    assert rpc("automation_get_points", **scope)["point_count"] == 2
+    rpc("automation_replace_points", **scope, points=[{"beat": 1, "value": 0.125}])
+    point, = rpc("automation_get_points", **scope)["points"]
+    assert point["beat"] == 1 and point["value"] == 0.125
+    rpc("automation_clip_delete", **scope)
+    rpc("project_undo", **base, expected_label="Agent: Delete Automation Clip")
+    volume = next(item for item in rpc("automation_list", **owner)["lanes"] if item["parameter_name"] == "Volume")
+    assert len(volume["automation_clips"]) == 1 and volume["automation_clips"][0]["point_count"] == 1
+    saved = rpc("project_save_as", **base, path=str(out / f"{name}.bwproject"))["path"]
+    assert rpc("project_reload", **base)["reloaded"]
+    reopened = wait_for_project(lambda result: result["path"] == saved and result["project_id"] != base["project_id"])
+    restored_track = next(track for track in reopened["tracks"] if track["name"] == "Copy Source")
+    restored = {"project_id": reopened["project_id"], "track_id": restored_track["id"]}
+    volume = next(item for item in rpc("automation_list", **restored)["lanes"] if item["parameter_name"] == "Volume")
+    persisted, = volume["automation_clips"]
+    assert persisted["start_beat"] == 16 and persisted["point_count"] == 1
+    assert rpc("launcher_slot_get", **restored, scene_index=scene)["clip_id"]
+    print("CLIP_AUTOMATION_AUTHORING_OK note and audio copy, linked automation, replace, clear, Undo/Redo and reopen",
+          flush=True)
+
+
+def test_drum_sampler(rpc, base, out, name, wait_for_project):
+    track_name = "Pad and Sampler Fixture"
+    track = rpc("track_add", **base, kind="instrument", name=track_name)["id"]
+    owner = dict(base, track_id=track)
+    machine = rpc("device_add_native", **owner, device_name="Drum Machine")
+    drum = dict(owner, device_id=machine["id"])
+    empty, = rpc("device_drum_pads_list", **drum, key=36)["pads"]
+    assert empty["chain_id"] is None
+    pad = rpc("device_drum_pad_set", **drum, key=36, name="Kick")
+    assert pad["created"] and pad["key"] == 36 and pad["name"] == "Kick", pad
+    repeated = rpc("device_drum_pad_set", **drum, key=36, name="Kick Layer")
+    assert not repeated["created"] and repeated["chain_id"] == pad["chain_id"] and repeated["name"] == "Kick Layer"
+    rpc("project_undo", **base, expected_label="Agent: Set Drum Pad")
+    restored, = rpc("device_drum_pads_list", **drum, key=36)["pads"]
+    assert restored["name"] == "Kick"
+    rpc("project_redo", **base, expected_label="Redo Agent: Set Drum Pad")
+    all_pads = rpc("device_drum_pads_list", **drum, include_empty=True)["pads"]
+    assert len(all_pads) == 128 and all_pads[36]["name"] == "Kick Layer"
+    sampler = rpc("device_add_native", **owner, chain_id=pad["chain_id"], device_name="Sampler")
+    drum_pad, = rpc("device_drum_pads_list", **drum)["pads"]
+    assert drum_pad["device_count"] == 1
+    sampler_address = dict(owner, device_id=sampler["id"])
+
+    wav = out / f"{name} Wave.wav"
+    make_audio(wav)
+    resource, = rpc("device_resources_get", **sampler_address)["samplers"]
+    address = dict(sampler_address, resource_id=resource["resource_id"])
+    rpc("device_sampler_load", **address, path=str(wav))
+    keys = {"sample_start_seconds": 0.1, "sample_end_seconds": 0.85, "loop_start_seconds": 0.25,
+            "loop_end_seconds": 0.75, "loop_crossfade_seconds": 0.05, "gain_db": -6.0,
+            "detune_semitones": 1.25, "root_key": 40, "loop_mode": "ping_pong"}
+    current, = rpc("device_resources_get", **sampler_address)["samplers"]
+    assert "textures" in current["playback_mode_choices"], current
+    updated = rpc("device_sampler_update", **address, playback_mode="textures", settings=keys)
+    assert updated["playback_mode"] == "textures", updated
+    for field, value in keys.items():
+        actual = updated["sample"][field]
+        assert (math.isclose(actual, value, abs_tol=1e-6) if isinstance(value, float) else actual == value), updated
+    rpc("device_sampler_update", **address, settings={"sample_start_seconds": 0.95}, error="must be earlier")
+    rpc("device_sampler_update", **address, playback_mode="unknown", settings={"gain_db": -15},
+        error="Choose playback_mode")
+    unchanged, = rpc("device_resources_get", **sampler_address)["samplers"]
+    assert unchanged == updated
+    rpc("project_undo", **base, expected_label="Agent: Edit Sampler")
+    before, = rpc("device_resources_get", **sampler_address)["samplers"]
+    assert before == current
+    rpc("project_redo", **base, expected_label="Redo Agent: Edit Sampler")
+    redone, = rpc("device_resources_get", **sampler_address)["samplers"]
+    assert redone == updated
+    rpc("clip_add_notes", **owner, name="Pad Trigger", start_beat=0, length_beats=4,
+        notes=[{"key": 36, "start_beat": 0, "length_beats": 3, "velocity": 1}])
+    saved = rpc("project_save_as", **base, path=str(out / f"{name}.bwproject"))["path"]
+    activate_test_engine(rpc, base)
+    rms = routing_rms(rpc, base, owner)[track]
+    assert rms is not None and rms > -65, rms
+
+    multi = rpc("device_sampler_load", **address, zones=[
+        {"path": str(wav), "low_key": 0, "high_key": 60},
+        {"path": str(wav), "low_key": 61, "high_key": 127},
+    ])
+    edited_zones = rpc("device_sampler_update", **address, zone_index=1,
+                       settings={"gain_db": -9, "loop_mode": "loop"})
+    assert edited_zones["zones"][0] == multi["zones"][0]
+    assert edited_zones["zones"][1]["sample"]["gain_db"] == -9
+    assert edited_zones["zones"][1]["sample"]["loop_mode"] == "loop"
+    assert rpc("project_reload", **base)["reloaded"]
+    reopened = wait_for_project(lambda result: result["path"] == saved and result["project_id"] != base["project_id"])
+    track = next(item for item in reopened["tracks"] if item["name"] == track_name)
+    owner = dict(project_id=reopened["project_id"], track_id=track["id"])
+    machine, = rpc("device_chain_list", **owner)["chain"]["devices"]
+    pad, = rpc("device_drum_pads_list", **owner, device_id=machine["id"])["pads"]
+    chain = next(item for item in machine["chains"] if item["id"] == pad["chain_id"])
+    sampler, = chain["devices"]
+    restored, = rpc("device_resources_get", **owner, device_id=sampler["id"])["samplers"]
+    assert pad["name"] == "Kick Layer" and restored["playback_mode"] == edited_zones["playback_mode"]
+    assert restored["zones"] == edited_zones["zones"]
+    print("DRUM_SAMPLER_OK pad chains, rendered audio, sample and zone settings, Undo/Redo and reopen", flush=True)
+
+
+def test_hosted_project_copy(rpc, base, out, name, plugin_name, parameter_name, wait_for_project):
+    """Copy immediately after a hosted edit, before the engine's dirty notification."""
+    activate_test_engine(rpc, base)
+    fixture = next(item for item in rpc("plugin_catalog", query=plugin_name, format="vst3")["items"]
+                   if item["name"] == plugin_name)
+    track_name = "Hosted Copy Fixture"
+    track = rpc("track_add", **base, kind="audio", name=track_name)
+    owner = dict(base, track_id=track["id"])
+    device = rpc("device_add_plugin", **owner, format="vst3", plugin_id=fixture["plugin_id"])
+
+    def read_parameter(address):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            state = rpc("device_parameters", **address)
+            if state["load_state"] == "loaded":
+                return next(p for p in state["parameters"] if p["name"] == parameter_name)
+            time.sleep(0.1)
+        raise AssertionError(state)
+
+    address = dict(owner, device_id=device["id"])
+    original = read_parameter(address)
+    value = 0.37 if original["value"] > 0.5 else 0.71
+    rpc("device_parameter_set", **address, parameter_id=original["parameter_id"], kind="double", value=value)
+    copy = out / f"{name} Hosted Copy" / "Backup.bwproject"
+    assert rpc("project_save_copy", **base, path=str(copy))["path"] == str(copy)
+    assert rpc("project_get")["project_id"] == base["project_id"]
+    assert rpc("project_open", path=str(copy))["opened"]
+    reopened = wait_for_project(lambda result: result["path"] == str(copy))
+    restored = {"project_id": reopened["project_id"]}
+    activate_test_engine(rpc, restored)
+    copied_track, = [track for track in reopened["tracks"] if track["name"] == track_name]
+    copied_owner = dict(restored, track_id=copied_track["id"])
+    copied_device, = rpc("device_chain_list", **copied_owner)["chain"]["devices"]
+    readback = read_parameter(dict(copied_owner, device_id=copied_device["id"]))
+    assert abs(readback["value"] - value) < 0.015, readback
+    print(f"HOSTED_PROJECT_COPY_OK {plugin_name} {parameter_name} survived immediate copy and reopen", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, required=True, help="Packaged client/bitwig_agent.py")
     parser.add_argument("--endpoint", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="Existing folder for the generated test project")
     standalone = parser.add_mutually_exclusive_group()
+    standalone.add_argument("--project-workflows-only", action="store_true",
+                            help="Verify Launcher settings, note expressions, project snapshot and interchange")
+    standalone.add_argument("--hosted-copy-only", action="store_true",
+                            help="Verify a native project copy captures an immediately preceding VST3 edit")
+    standalone.add_argument("--clip-automation-authoring-only", action="store_true",
+                            help="Verify copying into the Launcher and bulk automation authoring")
+    standalone.add_argument("--drum-sampler-only", action="store_true",
+                            help="Verify Drum Machine pads and single-sample and multisample zone settings")
     standalone.add_argument("--recording-only", action="store_true", help="Verify recording in its own project")
     standalone.add_argument("--launcher-takes-only", action="store_true", help="Verify native recording settings and Launcher comp takes")
     standalone.add_argument("--clip-render-only", action="store_true", help="Verify bounce, consolidate and Slice in Place")
@@ -5462,6 +5791,19 @@ def main():
     settings = rpc("project_update", **base, tempo_bpm=120, numerator=7, denominator=8, title=name)
     assert settings["tempo_bpm"] == 120 and settings["time_signature"] == [7, 8]
     assert rpc("project_get")["metadata"]["title"] == name
+    if args.project_workflows_only:
+        test_project_workflows(rpc, base, args.out.resolve(), name, wait_for_project)
+        return
+    if args.hosted_copy_only:
+        test_hosted_project_copy(rpc, base, args.out.resolve(), name, args.plugin_name,
+                                 args.plugin_parameter, wait_for_project)
+        return
+    if args.clip_automation_authoring_only:
+        test_clip_and_automation_authoring(rpc, base, args.out.resolve(), name, wait_for_project)
+        return
+    if args.drum_sampler_only:
+        test_drum_sampler(rpc, base, args.out.resolve(), name, wait_for_project)
+        return
     if args.audio_comping_only:
         def mcp(tool, **kwargs):
             return mcp_call(command, tool, **kwargs)

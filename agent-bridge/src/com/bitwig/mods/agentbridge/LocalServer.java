@@ -21,6 +21,7 @@ import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -83,7 +84,10 @@ final class LocalServer {
             JsonObject params = request.has("params") ? request.object("params") : new JsonObject();
             reply = Map.of("result", AgentBridge.dispatch(method, params));
         } catch (Exception failure) {
-            Throwable cause = failure instanceof ExecutionException ? failure.getCause() : failure;
+            Throwable cause = failure;
+            while ((cause instanceof ExecutionException || cause instanceof CompletionException) && cause.getCause() != null) {
+                cause = cause.getCause();
+            }
             if (cause instanceof RequestError error) {
                 reply = error(error.code, error.getMessage());
             } else if (cause instanceof com.google.gson.JsonParseException) {

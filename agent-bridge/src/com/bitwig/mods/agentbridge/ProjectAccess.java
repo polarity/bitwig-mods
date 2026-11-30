@@ -48,6 +48,7 @@ import com.bitwig.flt.document.api.document.ApiProject;
 import com.bitwig.flt.document.core.master.CmH; // live project document
 import com.bitwig.flt.document.core.master.PES; // automation parameter address
 import com.bitwig.flt.document.core.master.dEy; // named native Undo transaction
+import com.bitwig.flt.document.core.master.oIf; // captures hosted device states
 import com.bitwig.flt.document.core.master.GJy; // native track group
 import com.bitwig.flt.document.core.master.sJU; // native track channel
 import com.bitwig.flt.document.core.master.device.Mv; // hosted plug-in device
@@ -106,6 +107,7 @@ final class ProjectAccess {
             "clip_move", "clip_trim", "clip_split", "clip_slice_in_place", "clip_consolidate",
             "clip_edit_audio_events", "clip_apply_fades", "clip_edit_event_repeats", "clip_edit_event_operators", "clip_comp_edit",
             "automation_set_point", "automation_move_point", "automation_delete_point", "grid_create", "grid_edit",
+            "automation_replace_points", "automation_clip_create", "automation_clip_delete",
             "device_add_native", "device_update", "device_parameter_set", "modulator_add", "modulator_delete",
             "modulator_parameter_set", "modulation_set", "modulation_delete", "native_sidechain_set", "track_routing_set");
     // "$2.id" or "$0.modulators.1.id" refer to a field of an earlier batch result.
@@ -157,6 +159,16 @@ final class ProjectAccess {
     private Object callProject(ApiProject project, CmH document, String method, Arguments args) {
         return switch (method) {
             case "project_get" -> projectInfo(project, document, args);
+            case "project_snapshot" -> projectSnapshot(project, document, args);
+            case "project_export_dawproject" -> ProjectInterchange.exportDaw(project, args);
+            case "project_import_dawproject" -> {
+                args.only("project_id", "path");
+                Path path = ProjectInterchange.path(args, ".dawproject");
+                yield transaction(project, document, args, "Agent: Import DAWproject", true,
+                        () -> ProjectInterchange.importDaw(project, document, path));
+            }
+            case "project_save_copy" -> ProjectInterchange.saveCopy(document, args);
+            case "groove_get", "groove_set" -> groove(project, document, method, args);
             case "project_update" -> updateProject(project, document, args);
             case "project_edit_batch" -> editBatch(project, document, args);
             case "project_history_get" -> projectHistory(document, args);
@@ -189,8 +201,10 @@ final class ProjectAccess {
             case "track_group" -> groupTracks(project, document, args);
             case "track_delete" -> deleteTrack(project, document, args);
             case "track_routing_get", "track_routing_set" -> routeTrack(project, document, method, args);
-            case "launcher_slot_get", "launcher_slot_record", "launcher_slot_launch", "launcher_slot_set_stop_button" ->
+            case "launcher_slot_get", "launcher_slot_record", "launcher_slot_launch", "launcher_slot_set_stop_button",
+                 "launcher_slot_settings_get", "launcher_slot_settings_set" ->
                     launcherSlot(project, document, method, args);
+            case "launcher_track_stop", "launcher_track_return_to_arranger" -> launcherTrack(project, document, method, args);
             case "clips_list" -> listClips(project, document, args);
             case "clip_get" -> getClip(project, document, args);
             case "clip_audio_event_get" -> readAudioEvent(project, document, args);
@@ -202,6 +216,8 @@ final class ProjectAccess {
                     eventOperators(project, document, args, !method.endsWith("_get"), method.contains("repeats"));
             case "clip_add_notes" -> addNoteClip(project, document, args);
             case "clip_edit_notes" -> editNotes(project, document, args);
+            case "clip_note_expressions_get" -> noteExpressions(project, document, args);
+            case "clip_append_audio_event" -> appendAudioEvent(project, document, args);
             case "clip_duplicate" -> duplicateClip(project, document, args);
             case "clip_delete" -> deleteClip(project, document, args);
             case "clip_move" -> moveClip(project, document, args);
@@ -237,7 +253,18 @@ final class ProjectAccess {
             case "device_slot_set" -> setDeviceSlot(project, document, args);
             case "device_load_preset" -> loadPreset(document, project, args);
             case "device_save_preset" -> savePreset(project, args);
+            case "device_export_vst3_preset" -> {
+                args.only("project_id", "track_id", "device_id", "path");
+                args.string("project_id");
+                NativeTransport.requireEngine(document);
+                yield NativePlugins.exportVst3Preset(hostedPlugin(findDevice(project, args)), args);
+            }
             case "device_update" -> updateDevice(project, document, args);
+            case "device_delete", "device_layer_get", "device_layer_update", "device_layer_move",
+                 "device_layer_delete" -> editDeviceChain(project, document, method, args);
+            case "device_drum_pads_list", "device_drum_pad_set" -> drumPads(project, document, method, args);
+            case "device_resources_get", "device_sampler_load", "device_sampler_update", "device_convolution_load" ->
+                    deviceResources(project, document, method, args);
             case "device_parameters" -> listParameters(project, args);
             case "device_parameter_get" -> getParameter(project, args);
             case "device_parameter_set" -> setParameter(project, document, args);
@@ -246,6 +273,7 @@ final class ProjectAccess {
                  "modulator_parameters_get", "modulator_parameter_set" ->
                     modulation(project, document, method, args);
             case "automation_list", "automation_get_points", "automation_set_point",
+                 "automation_replace_points", "automation_clip_create", "automation_clip_delete",
                  "automation_move_point", "automation_delete_point", "automation_create_relative_route" ->
                     automation(project, document, method, args);
             case "cue_add" -> addCue(project, document, args);
@@ -667,6 +695,115 @@ final class ProjectAccess {
                     "time_signature", List.of(actual.getNumerator(), actual.getDenominator()),
                     "key_signature", NativeProjectKey.read(document.jPe()), "metadata", readback);
         });
+    }
+
+    private Object groove(ApiProject project, CmH document, String method, Arguments args) {
+        var transport = project.getTransport();
+        Supplier<Object> read = () -> fields("project_id", projectId, "enabled", transport.getEnableGroove().getValue(),
+                "shuffle_percent", transport.getShuffleAmount().getValue(Unit.PERCENTAGE_OF_RANGE),
+                "accent_percent", transport.getAccentAmount().getValue(Unit.PERCENTAGE_OF_RANGE),
+                "accent_phase_percent", transport.getAccentPhase().getValue(Unit.PERCENTAGE_OF_RANGE));
+        if (method.equals("groove_get")) {
+            args.only("project_id");
+            return read.get();
+        }
+        args.only("project_id", "enabled", "shuffle_percent", "accent_percent", "accent_phase_percent");
+        if (args.json().size() < 2) throw Arguments.invalid("Provide at least one groove setting.");
+        Boolean enabled = args.has("enabled") ? args.bool("enabled") : null;
+        Double shuffle = percentage(args, "shuffle_percent");
+        Double accent = percentage(args, "accent_percent");
+        Double phase = percentage(args, "accent_phase_percent");
+        return edit(project, document, args, "Agent: Set Groove", () -> {
+            if (enabled != null) transport.getEnableGroove().setValue(enabled);
+            if (shuffle != null) transport.getShuffleAmount().setValue(shuffle, Unit.PERCENTAGE_OF_RANGE);
+            if (accent != null) transport.getAccentAmount().setValue(accent, Unit.PERCENTAGE_OF_RANGE);
+            if (phase != null) transport.getAccentPhase().setValue(phase, Unit.PERCENTAGE_OF_RANGE);
+            return read.get();
+        });
+    }
+
+    private static Double percentage(Arguments args, String name) {
+        return args.has(name) ? args.number(name, 0, 100) : null;
+    }
+
+    private Object projectSnapshot(ApiProject project, CmH document, Arguments args) {
+        args.only("project_id", "track_ids", "track_offset", "track_limit", "detail", "item_limit");
+        String detail = args.string("detail", "overview");
+        if (!Set.of("overview", "clips", "production").contains(detail)) {
+            throw Arguments.invalid("Choose overview, clips or production as the detail.");
+        }
+        int offset = args.integer("track_offset", 0, Integer.MAX_VALUE - 16, 0);
+        int limit = args.integer("track_limit", 1, 16, 8);
+        int items = args.integer("item_limit", 1, 32, 8);
+        List<TrackEntry> selected = tracks(project);
+        if (args.has("track_ids")) {
+            var ids = new LinkedHashSet<String>();
+            for (var item : args.array("track_ids", 64)) {
+                if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                    throw Arguments.invalid("Each track_ids item must be a track ID.");
+                }
+                ids.add(item.getAsString());
+            }
+            selected = ids.stream().map(trackId -> findTrack(project, trackId)).toList();
+        }
+        boolean production = detail.equals("production");
+        var page = new ArrayList<Object>();
+        for (int index = offset; index < Math.min(offset + limit, selected.size()); index++) {
+            var entry = selected.get(index);
+            var summary = trackInfo(entry);
+            if (!detail.equals("overview") && entry.channel() instanceof Track track) {
+                var clips = track.clipTimeline().getEvents();
+                summary.put("arranger_clip_count", clips.size());
+                summary.put("arranger_clips", clips.stream().filter(Clip.class::isInstance).limit(items)
+                        .map(clip -> snapshotClip((Clip) clip, null, production, items)).toList());
+                if (!entry.kind().equals("effect") && !entry.kind().equals("master")) {
+                    int scenes = sceneCount(document);
+                    var slots = new ArrayList<Object>();
+                    for (int scene = 0; scene < Math.min(scenes, items); scene++) {
+                        Clip clip = track.clipSlot(scene).getClip();
+                        if (clip != null) slots.add(snapshotClip(clip, scene, production, items));
+                    }
+                    summary.put("launcher_scene_count", scenes);
+                    summary.put("launcher_scenes_scanned", Math.min(scenes, items));
+                    summary.put("launcher_clips", slots);
+                }
+            }
+            if (production) {
+                var devices = entry.channel().deviceChain().getDevices();
+                summary.put("device_count", devices.size());
+                summary.put("devices", devices.stream().filter(Device.class::isInstance).limit(items)
+                        .map(device -> deviceInfo((Device) device)).toList());
+                if (entry.channel() instanceof ApiObject wrapper && wrapper.getTarget() instanceof sJU model
+                        && model.cHZ() != null) {
+                    new NativeAutomation(model.cHZ(), sceneCount(document), this::id).addSnapshot(summary, items);
+                }
+            }
+            page.add(summary);
+        }
+        String path = document.iEE();
+        var transport = project.getTransport();
+        var meter = transport.getTimeSignature();
+        return fields("project_id", projectId, "path", path == null || path.isBlank() ? null : path, "detail", detail,
+                "track_offset", offset, "track_count", selected.size(), "tracks", page,
+                "scene_count", sceneCount(document), "tempo_bpm", transport.getTempo().getValue(Unit.BPM),
+                "time_signature", List.of(meter.getNumerator(), meter.getDenominator()),
+                "key_signature", NativeProjectKey.read(document.jPe()));
+    }
+
+    private Object snapshotClip(Clip clip, Integer scene, boolean includeEvents, int itemLimit) {
+        var snapshot = clipInfo(clip, scene);
+        if (includeEvents) {
+            var timeline = clip.getContent().getEventTimeline().getEvents();
+            var events = new ArrayList<Object>();
+            for (int index = 0; index < Math.min(timeline.size(), Math.min(itemLimit, 8)); index++) {
+                var event = timeline.get(index);
+                if (event instanceof InstrumentNote note) events.add(noteInfo(note));
+                if (event instanceof AudioNote audio) events.add(NativeAudioEvents.summary(audio, id(audio)));
+            }
+            snapshot.put("events", events);
+            snapshot.put("event_count", timeline.size());
+        }
+        return snapshot;
     }
 
     private Object getTrack(ApiProject project, Arguments args) {
@@ -1192,6 +1329,8 @@ final class ProjectAccess {
             case "launcher_slot_record" -> args.only("project_id", "track_id", "scene_index", "action");
             case "launcher_slot_launch" -> args.only("project_id", "track_id", "scene_index", "clip_id");
             case "launcher_slot_set_stop_button" -> args.only("project_id", "track_id", "scene_index", "has_stop_button");
+            case "launcher_slot_settings_set" -> args.only("project_id", "track_id", "scene_index", "clip_id",
+                    "launch_quantization", "launch_mode", "next_action", "next_action_beats", "quantize_to_loop");
             default -> args.only("project_id", "track_id", "scene_index");
         }
         TrackEntry entry = track(project, args);
@@ -1204,8 +1343,25 @@ final class ProjectAccess {
             return fields("project_id", projectId, "track_id", id(entry.channel()), "scene_index", scene,
                     "clip_id", clip == null ? null : id(clip), "recording_queued", slot.PJ3(),
                     "recording", clip != null && clip.XzC(), "playing", clip != null && clip.zzi(),
+                    "playback_queued", clip != null && clip.UIe(),
                     "has_stop_button", slot.tWW());
         };
+        if (method.equals("launcher_slot_settings_get") || method.equals("launcher_slot_settings_set")) {
+            Clip clip = entry.channel().asTrack().clipSlot(scene).getClip();
+            if (clip == null) throw new RequestError("slot_empty", "Choose a Launcher slot containing a clip.");
+            if (method.equals("launcher_slot_settings_get")) return NativeLauncher.settings(clip);
+            String clipId = args.string("clip_id");
+            if (!id(clip).equals(clipId)) throw missing("clip", clipId);
+            var playingClip = slot.Ml2();
+            if (playingClip != null && playingClip.XzC()) {
+                throw new RequestError("slot_recording", "Finish recording before editing launch settings.");
+            }
+            var changes = NativeLauncher.parse(args);
+            return edit(project, document, args, "Agent: Edit Launcher Settings", () -> {
+                changes.apply(clip);
+                return NativeLauncher.settings(clip);
+            });
+        }
         if (method.equals("launcher_slot_set_stop_button")) {
             if (slot.Ml2() != null) throw new RequestError("slot_occupied", "Choose an empty Launcher slot.");
             boolean hasStopButton = args.bool("has_stop_button");
@@ -1251,6 +1407,19 @@ final class ProjectAccess {
             }
         }
         return state.get();
+    }
+
+    private Object launcherTrack(ApiProject project, CmH document, String method, Arguments args) {
+        boolean stop = method.equals("launcher_track_stop");
+        if (stop) args.only("project_id", "track_id", "immediate");
+        else args.only("project_id", "track_id");
+        args.string("project_id");
+        var entry = track(project, args);
+        var model = recordingTrack(entry);
+        NativeTransport.requireEngine(document);
+        if (stop) NativeLauncher.stop(model, args.has("immediate") && args.bool("immediate"));
+        else model.xpL();
+        return fields("project_id", projectId, "track_id", id(entry.channel()), "requested", true);
     }
 
     private Object listClips(ApiProject project, CmH document, Arguments args) {
@@ -1724,7 +1893,7 @@ final class ProjectAccess {
         double length = args.number("length_beats", MIN_LENGTH, MAX_BEAT);
         List<MidiNote> notes = parseNotes(args, "notes", length);
         checkVacant(track, place, length);
-        return edit(project, document, args, "Agent: Add Note Clip", () -> {
+        return transaction(project, document, args, "Agent: Add Note Clip", true, () -> {
             var factory = project.getFactory();
             NoteClip clip = factory.createNoteClip(place.scene() != null);
             initializeClip(clip, name, place, length);
@@ -1775,7 +1944,7 @@ final class ProjectAccess {
         if (!removals.isEmpty() || changes.stream().anyMatch(NoteEdit::relocated)) {
             checkNoteOverlaps(notes.values(), changes, append);
         }
-        return edit(project, document, args, "Agent: Edit Clip Notes", () -> {
+        return transaction(project, document, args, "Agent: Edit Clip Notes", true, () -> {
             removals.forEach(NativeNotes::detach);
             changes.forEach(NoteEdit::detach);
             changes.forEach(NoteEdit::apply);
@@ -1785,11 +1954,25 @@ final class ProjectAccess {
         });
     }
 
+    private Object noteExpressions(ApiProject project, CmH document, Arguments args) {
+        args.only("project_id", "track_id", "clip_id", "scene_index", "note_id", "point_limit");
+        var clip = findClip(track(project, args).channel().asTrack(), document, args);
+        String noteId = args.string("note_id");
+        int limit = args.integer("point_limit", 1, 4096, 256);
+        for (Object event : clip.getContent().getEventTimeline().getEvents()) {
+            if (event instanceof InstrumentNote note && id(note).equals(noteId)) {
+                return fields("clip_id", id(clip), "note_id", noteId,
+                        "expressions", NativeNoteExpressions.read(note, limit));
+            }
+        }
+        throw missing("note", noteId);
+    }
+
     private record NoteEdit(InstrumentNote note, NativeNotes nativeNote, lgA timeline,
                             int key, int channel, double start, double length, Double velocity,
-                            Double releaseVelocity, Boolean mute) {
+                            Double releaseVelocity, Boolean mute, NativeNoteExpressions expressions) {
         static NoteEdit parse(InstrumentNote note, Arguments args, double clipLength) {
-            args.only("note_id", "key", "channel", "start_beat", "length_beats", "velocity", "release_velocity", "mute");
+            args.only("note_id", "key", "channel", "start_beat", "length_beats", "velocity", "release_velocity", "mute", "expressions");
             if (args.json().size() == 1) throw Arguments.invalid("Each update needs at least one property to change.");
             int key = args.integer("key", 0, 127, note.getKey());
             int channel = args.integer("channel", 0, 15, note.getChannel());
@@ -1804,7 +1987,7 @@ final class ProjectAccess {
             return new NoteEdit(note, nativeNote, relocated ? nativeNote.timeline() : null,
                     key, channel, start, length, args.has("velocity") ? args.number("velocity", 0, 1) : null,
                     args.has("release_velocity") ? args.number("release_velocity", 0, 1) : null,
-                    args.has("mute") ? args.bool("mute") : null);
+                    args.has("mute") ? args.bool("mute") : null, NativeNoteExpressions.parse(args, length));
         }
 
         boolean relocated() { return nativeNote != null; }
@@ -1822,6 +2005,7 @@ final class ProjectAccess {
             if (velocity != null) note.setOnVelocity(velocity);
             if (releaseVelocity != null) note.setOffVelocity(releaseVelocity);
             if (mute != null) note.setIsMuted(mute);
+            expressions.apply(note);
         }
     }
 
@@ -1876,6 +2060,7 @@ final class ProjectAccess {
                     note.length(), 0, 0);
             event.setOnVelocity(note.velocity());
             event.setIsMuted(note.mute());
+            note.expressions().apply(event);
             content.addEvent(event);
         }
     }
@@ -1923,15 +2108,15 @@ final class ProjectAccess {
         Track destination = findTrack(project, destinationId).channel().asTrack();
         checkClipTrack(destination, clip);
         boolean toLauncher = args.has("destination_scene_index");
-        if (args.has("start_beat") == toLauncher || args.has("scene_index") != toLauncher) {
-            throw Arguments.invalid("Choose start_beat for an Arranger copy or destination_scene_index for a Launcher copy.");
+        if (args.has("start_beat") == toLauncher || (args.has("scene_index") && !toLauncher)) {
+            throw Arguments.invalid("Choose start_beat for an Arranger copy or destination_scene_index for a Launcher destination.");
         }
         Integer scene = toLauncher ? args.integer("destination_scene_index", 0, sceneCount(document) - 1) : null;
-        Integer sourceScene = toLauncher ? args.integer("scene_index", 0, sceneCount(document) - 1) : null;
+        Integer sourceScene = args.has("scene_index") ? args.integer("scene_index", 0, sceneCount(document) - 1) : null;
         double beat = toLauncher ? 0 : aoP.beI(args.number("start_beat", 0, MAX_BEAT));
         checkVacant(destination, new Placement(beat, scene), clip.getDuration());
         ClipLifecycle.checkAutomationVacant(destination, scene, beat, clip.getDuration());
-        return edit(project, document, args, "Agent: Duplicate Clip", () -> {
+        return transaction(project, document, args, "Agent: Duplicate Clip", true, () -> {
             ClipLifecycle.duplicate(document, source, clip, sourceScene, destination, scene, beat);
             Clip copy = scene == null ? clipAt(destination, beat) : destination.clipSlot(scene).getClip();
             if (copy == null || id(copy).equals(id(clip))) {
@@ -2057,16 +2242,7 @@ final class ProjectAccess {
         Track track = track(project, args).channel().asTrack();
         if (track.getTrackType() == TrackType.INSTRUMENT) throw Arguments.invalid("Choose an audio or hybrid track.");
         Placement place = placement(track, document, args);
-        Path path;
-        try {
-            path = Path.of(args.string("path"));
-        } catch (InvalidPathException failure) {
-            throw Arguments.invalid("Invalid WAV path.");
-        }
-        File file = path.toFile();
-        if (!path.isAbsolute() || !file.isFile() || !file.getName().toLowerCase(Locale.ROOT).endsWith(".wav")) {
-            throw Arguments.invalid("path must be an absolute path to an existing WAV file.");
-        }
+        File file = wavFile(args);
         String name = args.has("name") ? title(args, "name") : file.getName();
         // Check availability before Bitwig creates the sample reference.
         checkVacant(track, place, MIN_LENGTH);
@@ -2090,15 +2266,64 @@ final class ProjectAccess {
         });
     }
 
-    private record MidiNote(int key, int channel, double start, double length, double velocity, boolean mute) {
+    private static File wavFile(Arguments args) {
+        try {
+            Path path = Path.of(args.string("path"));
+            File file = path.toFile();
+            if (path.isAbsolute() && file.isFile() && file.getName().toLowerCase(Locale.ROOT).endsWith(".wav")) {
+                return file;
+            }
+        } catch (InvalidPathException failure) {
+            throw Arguments.invalid("Invalid WAV path.");
+        }
+        throw Arguments.invalid("path must be an absolute path to an existing WAV file.");
+    }
+
+    private Object appendAudioEvent(ApiProject project, CmH document, Arguments args) {
+        args.only("project_id", "track_id", "clip_id", "scene_index", "path", "start_beat", "length_beats");
+        var track = track(project, args).channel().asTrack();
+        if (!(findClip(track, document, args) instanceof AudioClip clip)) {
+            throw Arguments.invalid("Choose an audio clip.");
+        }
+        File file = wavFile(args);
+        double end = Math.max(clip.getPlayStartOffset() + clip.getDuration(),
+                clip.getLoopStart() + clip.getLoopDuration());
+        double start = args.number("start_beat", 0, end);
+        Double requested = args.has("length_beats") ? args.number("length_beats", MIN_LENGTH, end) : null;
+        var content = clip.getContent().getEventTimeline();
+        return transaction(project, document, args, "Agent: Add Audio Event", true, () -> {
+            var factory = project.getFactory();
+            var sample = factory.createSampleReferenceForLocalFile(file);
+            if (sample == null) throw new RequestError("audio_import_failed", "Bitwig could not open the WAV.");
+            double available = sample.getDurationInSeconds() * project.getTransport().getTempo().getValue(Unit.BPM) / 60;
+            double length = requested == null ? available : requested;
+            if (!Double.isFinite(available) || length < MIN_LENGTH || length > available + EPSILON
+                    || start + length > end + EPSILON) {
+                throw Arguments.invalid("The audio event must fit inside both the sample and clip content.");
+            }
+            for (Object item : content.getEvents()) {
+                if (item instanceof AudioNote audio && start < audio.getTime() + audio.getDuration() - EPSILON
+                        && start + length > audio.getTime() + EPSILON) {
+                    throw new RequestError("event_overlap", "Choose an unoccupied range in the audio clip.");
+                }
+            }
+            var audio = factory.createAudioNote(start, length, sample);
+            audio.setWarpMode(WarpMode.RAW);
+            content.addEvent(audio);
+            return NativeAudioEvents.summary(audio, id(audio));
+        });
+    }
+
+    private record MidiNote(int key, int channel, double start, double length, double velocity, boolean mute,
+                            NativeNoteExpressions expressions) {
         static MidiNote parse(Arguments note, double clipLength) {
-            note.only("key", "channel", "start_beat", "length_beats", "velocity", "mute");
+            note.only("key", "channel", "start_beat", "length_beats", "velocity", "mute", "expressions");
             double start = note.number("start_beat", 0, clipLength);
             double length = note.number("length_beats", MIN_LENGTH, clipLength);
             if (start + length > clipLength + EPSILON) throw Arguments.invalid("A note extends past the end of its clip.");
             return new MidiNote(note.integer("key", 0, 127), note.integer("channel", 0, 15, 0),
                     start, length, note.has("velocity") ? note.number("velocity", 0, 1) : 0.8,
-                    note.has("mute") && note.bool("mute"));
+                    note.has("mute") && note.bool("mute"), NativeNoteExpressions.parse(note, length));
         }
     }
 
@@ -2563,6 +2788,61 @@ final class ProjectAccess {
         });
     }
 
+    private Object editDeviceChain(ApiProject project, CmH document, String method, Arguments args) {
+        switch (method) {
+            case "device_delete" -> args.only("project_id", "track_id", "device_id");
+            case "device_layer_update" -> args.only("project_id", "track_id", "chain_id", "name", "volume_db", "pan", "mute");
+            case "device_layer_move" -> args.only("project_id", "track_id", "chain_id", "index");
+            default -> args.only("project_id", "track_id", "chain_id");
+        }
+        var chains = new DeviceChains(track(project, args).channel().deviceChain(), this::id);
+        if (method.equals("device_delete")) {
+            var device = chains.device(args.string("device_id"));
+            return deleteDeviceContent(document, args, "Agent: Delete Device", device.model(), () -> chains.delete(device));
+        }
+        args.string("chain_id");
+        var layer = chains.chain(args, "chain_id");
+        return switch (method) {
+            case "device_layer_get" -> chains.layerState(layer);
+            case "device_layer_update" -> {
+                String name = args.has("name") ? title(args, "name") : null;
+                Double volume = args.has("volume_db") ? args.number("volume_db", -120, 6) : null;
+                Double pan = args.has("pan") ? args.number("pan", -1, 1) : null;
+                Boolean mute = args.has("mute") ? args.bool("mute") : null;
+                if (name == null && volume == null && pan == null && mute == null) {
+                    throw Arguments.invalid("Provide at least one layer setting.");
+                }
+                yield edit(project, document, args, "Agent: Edit Device Layer",
+                        () -> chains.updateLayer(layer, name, volume, pan, mute));
+            }
+            case "device_layer_move" -> {
+                args.string("project_id");
+                yield chains.moveLayer(document, layer, args);
+            }
+            case "device_layer_delete" -> deleteDeviceContent(document, args, "Agent: Delete Device Layer",
+                    chains.layerForDeletion(layer), () -> chains.deleteLayer(layer));
+            default -> throw new IllegalStateException(method);
+        };
+    }
+
+    private Object deleteDeviceContent(CmH document, Arguments args, String title,
+                                       com.bitwig.ramona.core.ytz content, Supplier<Object> change) {
+        args.string("project_id");
+        var pending = new CompletableFuture<Object>();
+        oIf.beI(content, () -> document.waj().asyncExec(() -> {
+            var current = new ApiProject(document);
+            try {
+                pending.complete(transaction(current, document, args, title, true, change));
+            } catch (Throwable failure) {
+                pending.completeExceptionally(failure);
+            } finally {
+                current.dispose();
+            }
+        }), failure -> pending.completeExceptionally(ProjectInterchange.failed("device_state_capture_failed",
+                "Bitwig could not capture the device state for Undo.", failure)));
+        return pending;
+    }
+
     private Object listParameters(ApiProject project, Arguments args) {
         args.only("project_id", "track_id", "device_id", "include_modules");
         Device device = findDevice(project, args);
@@ -2597,6 +2877,50 @@ final class ProjectAccess {
             info.put("module_parameters", gridPatch(model, chains(project, args)).moduleParameters());
         }
         return info;
+    }
+
+    private Object drumPads(ApiProject project, CmH document, String method, Arguments args) {
+        var chains = chains(project, args);
+        var device = chains.device(args.string("device_id"));
+        if (method.equals("device_drum_pads_list")) {
+            args.only("project_id", "track_id", "device_id", "key", "include_empty");
+            Integer key = args.has("key") ? args.integer("key", 0, 127) : null;
+            return chains.drumPads(device, key, args.has("include_empty") && args.bool("include_empty"));
+        }
+        args.only("project_id", "track_id", "device_id", "key", "name");
+        int key = args.integer("key", 0, 127);
+        String name = args.has("name") ? title(args, "name") : null;
+        return transaction(project, document, args, "Agent: Set Drum Pad", true,
+                () -> chains.setDrumPad(device, key, name));
+    }
+
+    private Object deviceResources(ApiProject project, CmH document, String method, Arguments args) {
+        var device = findDevice(project, args);
+        if (!(device instanceof ApiObject wrapper && wrapper.getTarget() instanceof utt nativeDevice)) {
+            throw Arguments.invalid("Choose a Bitwig-native device.");
+        }
+        return switch (method) {
+            case "device_resources_get" -> {
+                args.only("project_id", "track_id", "device_id");
+                yield DeviceResources.read(nativeDevice, this::id);
+            }
+            case "device_sampler_load" -> {
+                args.only("project_id", "track_id", "device_id", "resource_id", "path", "root_key", "zones");
+                yield transaction(project, document, args, "Agent: Load Sampler Content", true,
+                        () -> DeviceResources.setSample(project, nativeDevice, args, this::id));
+            }
+            case "device_sampler_update" -> {
+                args.only("project_id", "track_id", "device_id", "resource_id", "zone_index", "settings", "playback_mode");
+                yield transaction(project, document, args, "Agent: Edit Sampler", true,
+                        () -> DeviceResources.updateSampler(nativeDevice, args, this::id));
+            }
+            case "device_convolution_load" -> {
+                args.only("project_id", "track_id", "device_id", "resource_id", "vendor", "package", "version", "path");
+                yield transaction(project, document, args, "Agent: Load Impulse", true,
+                        () -> DeviceResources.setImpulse(nativeDevice, args, this::id));
+            }
+            default -> throw new IllegalStateException(method);
+        };
     }
 
     private Object getParameter(ApiProject project, Arguments args) {
@@ -2815,7 +3139,8 @@ final class ProjectAccess {
             return edit(project, document, args, "Agent: Create Relative Automation Routing", change);
         }
 
-        boolean set = method.equals("automation_set_point");
+        boolean set = method.equals("automation_set_point") || method.equals("automation_replace_points")
+                || method.equals("automation_clip_create");
         boolean read = method.equals("automation_get_points");
         switch (method) {
             case "automation_get_points" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
@@ -2823,6 +3148,15 @@ final class ProjectAccess {
             case "automation_set_point" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
                     "clip_id", "scene_index", "mixer_parameter", "send_index", "device_id", "module_id", "parameter_id",
                     "kind", "mode", "beat", "value", "relative_value", "interpolation", "curve");
+            case "automation_replace_points" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
+                    "clip_id", "scene_index", "mixer_parameter", "send_index", "device_id", "module_id", "parameter_id",
+                    "kind", "mode", "points");
+            case "automation_clip_create" -> args.only("project_id", "track_id", "lane_id", "mixer_parameter", "send_index",
+                    "device_id", "module_id", "parameter_id", "kind", "start_beat", "length_beats", "points");
+            case "automation_clip_delete" -> {
+                args.only("project_id", "track_id", "lane_id", "automation_clip_id");
+                args.string("automation_clip_id");
+            }
             case "automation_move_point" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
                     "clip_id", "scene_index", "mode", "point_id", "beat");
             case "automation_delete_point" -> args.only("project_id", "track_id", "lane_id", "automation_clip_id",
@@ -2857,6 +3191,19 @@ final class ProjectAccess {
 
         var change = switch (method) {
             case "automation_set_point" -> automation.set(target, args);
+            case "automation_replace_points" -> automation.replacePoints(target, args);
+            case "automation_clip_create" -> {
+                double start = aoP.beI(args.number("start_beat", 0, MAX_BEAT));
+                double length = aoP.beI(args.number("length_beats", MIN_LENGTH, MAX_BEAT));
+                if (start + length > MAX_BEAT) throw Arguments.invalid("The automation clip exceeds the Arranger range.");
+                yield automation.createArrangerClip(target, start, length, args);
+            }
+            case "automation_clip_delete" -> {
+                if (target.clip() != null && target.clip().event().qVz() != null) {
+                    throw Arguments.invalid("Choose a standalone Arranger automation clip.");
+                }
+                yield automation.deleteArrangerClip(target);
+            }
             case "automation_move_point" -> automation.move(target, args);
             case "automation_delete_point" -> automation.delete(target, args);
             default -> throw new IllegalStateException(method);
@@ -2864,9 +3211,13 @@ final class ProjectAccess {
         String title = switch (method) {
             case "automation_set_point" -> "Agent: Set Automation Point";
             case "automation_move_point" -> "Agent: Move Automation Point";
+            case "automation_replace_points" -> "Agent: Replace Automation Points";
+            case "automation_clip_create" -> "Agent: Add Automation Clip";
+            case "automation_clip_delete" -> "Agent: Delete Automation Clip";
             default -> "Agent: Delete Automation Point";
         };
-        return edit(project, document, args, title, change);
+        boolean bulk = Set.of("automation_replace_points", "automation_clip_create", "automation_clip_delete").contains(method);
+        return transaction(project, document, args, title, bulk, change);
     }
 
     private Object tempoFromAudio(ApiProject project, CmH document, Arguments args) {

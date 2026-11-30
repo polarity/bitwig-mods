@@ -1,6 +1,7 @@
 package com.bitwig.mods.agentbridge;
 
 import bitwig.obf.aWX; // native plug-in load state
+import com.bitwig.base.async.Pv;
 import com.bitwig.base.io.Lpf;
 import com.bitwig.flt.device.Jpp; // VST3 device identifier
 import com.bitwig.flt.device.YjF; // CLAP device identifier
@@ -15,12 +16,16 @@ import com.bitwig.flt.library.metadata.master.uXa; // indexed CLAP descriptor
 import com.bitwig.flt.library.metadata.reader.PPR; // cached metadata reader
 import com.bitwig.flt.library.metadata.reader.eKb; // application metadata indexes
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static com.bitwig.mods.agentbridge.ProjectAccess.fields;
 import static com.bitwig.mods.agentbridge.ProjectAccess.missing;
@@ -28,6 +33,47 @@ import static com.bitwig.mods.agentbridge.ProjectAccess.missing;
 /** Reads Bitwig's scanned plug-in descriptors and constructs its native hosted devices. */
 final class NativePlugins {
     private NativePlugins() {}
+
+    static Object exportVst3Preset(Mv device, Arguments args) {
+        if (!(device instanceof Mdz)) throw Arguments.invalid("Choose a VST3 plug-in.");
+        Path path = ProjectInterchange.path(args, ".vstpreset");
+        ProjectInterchange.requireNewFile(path);
+        var instance = device.dcC();
+        Path stage;
+        try {
+            stage = Files.createTempDirectory(path.getParent(), ".agent-vst3-");
+        } catch (IOException failure) {
+            throw ProjectInterchange.failed("vst3_export_failed", "Could not stage the VST3 preset.", failure);
+        }
+        var result = new CompletableFuture<Object>();
+        Path temporary = stage.resolve(path.getFileName());
+        try {
+            instance.beI(temporary.toFile(), new Pv() {
+                @Override public void taskCompleted() {
+                    try {
+                        long bytes = Files.size(temporary);
+                        if (bytes == 0) throw new IOException("Empty VST3 preset.");
+                        Files.move(temporary, path);
+                        result.complete(fields("path", path.toString(), "bytes", bytes));
+                    } catch (IOException failure) {
+                        beI(failure);
+                    } finally {
+                        ProjectInterchange.clean(stage);
+                    }
+                }
+
+                @Override public void beI(Exception failure) {
+                    ProjectInterchange.clean(stage);
+                    result.completeExceptionally(ProjectInterchange.failed("vst3_export_failed",
+                            "Bitwig could not export the VST3 preset.", failure));
+                }
+            });
+        } catch (RuntimeException failure) {
+            ProjectInterchange.clean(stage);
+            throw ProjectInterchange.failed("vst3_export_failed", "Bitwig could not start the VST3 export.", failure);
+        }
+        return result;
+    }
 
     private record Entry(wB metadata, Lpf file) {
         String id() { return pluginId(metadata.scr()); }

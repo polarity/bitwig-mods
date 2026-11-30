@@ -28,6 +28,8 @@ final class ClipLifecycle {
         var context = document.PqZ().DYQ();
         if (scene == null) {
             zlu.beI(ArrangerEdits.clip(event)).beI(to, beat, context, null);
+        } else if (sourceScene == null) {
+            zlu.beI(ArrangerEdits.clip(event)).beI(to, scene.intValue(), context, (ZY) null);
         } else {
             bYY selected = slot(source, sourceScene);
             blr.beI(List.of(selected), selected, null, to, scene, Mdz.Gef, true, context, (ZY) null);
