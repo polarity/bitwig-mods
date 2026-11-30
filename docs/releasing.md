@@ -84,6 +84,30 @@ JAR whose checksum matches its map pack. Both checks are offline; native
 panel interaction, project reopening, Undo/Redo and audio acceptance require the mod's
 [host checklist](../multi-bus-eq/README.md#validation).
 
+### Dettato Audio to MIDI
+
+Use `--mod dettato-audio-to-midi` with Windows Bitwig 6.1.7, Patchbay
+0.36.0-dev.17 and `--dependency-package <audio-analysis-runtime-0.1.0-dev.4.zip>`.
+The required helper is available from the
+[Patchbay Mods tester release](https://github.com/shaboogen-dev/Mods/releases/tag/tester-2026-11-14).
+The build checks installation, checksums and offline preparation. See the
+[Arranger test](../dettato-audio-to-midi/test/arranger_timing.py) for the live
+trim and stretch fixture.
+
+Dev.2 passed the live test on Windows Bitwig 6.1.7 at 120 BPM. In both cases
+the generated note clip matched the source clip's Arranger start and length.
+The left-trimmed clip returned only MIDI note 64, at beat 7.0396 (expected 7).
+The clip with a 2× stretch returned MIDI note 60 at beat 13.9426 (expected 14).
+The test used a preinstalled CPU environment with Dettato 2.0.1.
+One Undo removed the stretch conversion and Redo restored it.
+
+Dev.3 uses Bitwig's mapped native velocity setter and picks PyTorch for the
+host platform. The same ZIP passed import, checksum and offline preparation
+with Patchbay 0.36.0-dev.17 and the original Bitwig 6.1.7 JARs for Windows,
+macOS and Linux. The Python 3.12 binary dependencies resolved for Linux x64 and
+macOS on Apple silicon and Intel. Live conversion on macOS and Linux remains
+to be verified.
+
 ### Scalpel Stem Separation
 
 Use `--mod scalpel-stems` with stock Windows Bitwig 6.1.4, JDK 25.0.4.1 and

@@ -1,0 +1,36 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "dettato-audio-to-midi",
+    "name": "Arranger: Dettato Audio to MIDI",
+    "version": "0.1.0-dev.3",
+    "author": "Polarity",
+    "description": "Transcribe an Arranger audio clip into editable instrument and drum note clips.",
+    "area": "Arranger",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.7",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "targets": {},
+  "hooks": [],
+  "requires": [
+    {"id": "audio-analysis-runtime", "min_version": "0.1.0-dev.4"},
+    {"id": "action-menu-composition-framework", "min_version": "0.9.0-dev.4"}
+  ],
+  "resources": {
+    "readme": {"kind": "file", "path": "README.md", "media_type": "text/markdown"},
+    "engine": {"kind": "directory", "path": "engine"},
+    "runtime": {"kind": "directory", "path": "runtime", "persistence": "preserve"}
+  },
+  "registrations": [
+    {
+      "id": "actions",
+      "consumer": "action-menu-composition-framework",
+      "descriptor": "actions.properties",
+      "jar": "helper.jar"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+Patchbay preserves this per-user directory for Dettato's Python environment and model weights.

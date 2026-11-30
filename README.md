@@ -30,6 +30,7 @@ pop-up browser.
 | [Inspector: Shape Amounts](shape-amounts/README.md) | Edit one modulation source's existing amounts with a signed curve. [Release 0.1.0](https://github.com/polarity/bitwig-mods/releases/tag/shape-amounts-v0.1.0). |
 | [Inspector: External Audio Editor](external-audio-editor/README.md) | Open an audio clip or event's original sample in a configurable external editor. |
 | [Audio Clip: Scalpel Stem Separation](scalpel-stems/README.md) | Split songs and drum loops into audio tracks from the arranger menu. [Prerelease 0.1.0-dev.6](https://github.com/polarity/bitwig-mods/releases/tag/scalpel-stems-v0.1.0-dev.6). |
+| [Arranger: Dettato Audio to MIDI](dettato-audio-to-midi/README.md) | Transcribe an Arranger audio clip into editable instrument and drum note tracks. [Prerelease 0.1.0-dev.3](https://github.com/polarity/bitwig-mods/releases/tag/dettato-audio-to-midi-v0.1.0-dev.3). |
 | [Browser: Remember Live Preview](popup-live-preview/README.md) | A saved Live Preview choice or a fixed starting state for the Pop-up Browser. |
 | [Devices: Lock States](lock-states/README.md) | Project-saved native-device states with note assignments, note labels, flexible chain recall and shared parent ownership. [Release 0.1.0](https://github.com/polarity/bitwig-mods/releases/tag/lock-states-v0.1.0). |
 | [Project: Agent Bridge](agent-bridge/README.md) | Local CLI and MCP tools for reading and editing the active project. Tester build for Windows and Bitwig Studio 6.1.7. |
