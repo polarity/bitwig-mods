@@ -58,8 +58,13 @@ MCP server under `client/`. See the [Agent Bridge setup](../agent-bridge/README.
 and [live smoke tests](../agent-bridge/README.md#validation).
 For pad chains and Sampler settings, use the [Drum Machine and Sampler smoke test](../agent-bridge/README.md#drum-machine-and-sampler-smoke-test).
 
-For Tutorial Log, pass `--mod grid-tutorial-log` and use stock Windows Bitwig
-6.1.7 with Patchbay 0.36.0-dev.16. See the [recorder setup and output](../grid-tutorial-log/README.md).
+For Production Logger, pass `--mod production-logger` and use stock Windows Bitwig
+6.1.7 with Patchbay 0.36.0-dev.17. Run the package check against the matching
+macOS and Linux Bitwig 6.1.7 JARs, resources and map packs before release.
+The target fixtures must include `resources/icons/panel_items/TunerHistory.svg`
+from each platform's installer. Dev.21 passed import, checksum and offline
+preparation on all three Bitwig 6.1.7 builds. See the
+[recorder setup and output](../production-logger/README.md) for the live workflow.
 
 ### Multi Bus EQ
 
