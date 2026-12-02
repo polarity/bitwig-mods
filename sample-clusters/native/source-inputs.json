@@ -1,0 +1,8 @@
+{
+  "Source/CMakeLists.txt": "30acb2c8fd8d2c553cb27948f4213349d34829f0ab60298de98809bb9f6c4641",
+  "Build/CMakeModules/ProjectCopyExecutable.cmake": "5c28a188015c77394d662c9b1c735e0e486b6ceea5f9f4050f273d9f9e124b3c",
+  "Source/Crawler/XCrawler/CMakeLists.txt": "7a189f4a8a275536815182f320602d30cabc8516d5f962012ce1d09d12979247",
+  "Source/Crawler/XCrawler/Source/Crawler.cpp": "56c372cfa1e8bc8516fc6532b4abcb042c10d16c10f638452c1fcbeeb4e0f4ea",
+  "Source/Crawler/XCrawler/Source/WinAubioFft.c": "746566fd0651c35dd6fc9667eeeb277c4228b1610b32ea08b454bb74930823ed",
+  "3rdParty/Aubio/Dist/src/spectral/fft.c": "ef441e68177ea52779d402ddd1f5b5daa773aa940b9800f9400e134d371780e7"
+}

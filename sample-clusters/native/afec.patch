@@ -1,0 +1,151 @@
+diff --git a/3rdParty/Aubio/Dist/src/spectral/fft.c b/3rdParty/Aubio/Dist/src/spectral/fft.c
+index a331408f..9bb85f1c 100644
+--- a/3rdParty/Aubio/Dist/src/spectral/fft.c
++++ b/3rdParty/Aubio/Dist/src/spectral/fft.c
+@@ -395,6 +395,8 @@ void aubio_fft_do_complex(aubio_fft_t * s, const fvec_t * input, fvec_t * compsp
+     compspec->data[i] = s->in[2 * i];
+     compspec->data[s->winsize - i] = - s->in[2 * i + 1];
+   }
++  /* Match the IPP branch's forward normalization using the portable backend. */
++  for (i = 0; i < s->winsize; ++i) compspec->data[i] *= 0.5;
+ #endif /* using OOURA */
+ }
+ 
+@@ -462,7 +464,8 @@ void aubio_fft_rdo_complex(aubio_fft_t * s, const fvec_t * compspec, fvec_t * ou
+ #endif /* HAVE_AUBIO_DOUBLE */
+ 
+ #else                         // using OOURA
+-  smpl_t scale = 1.0 / s->winsize;
++  /* Ooura's inverse gain is N/2; IPP's is N. */
++  smpl_t scale = 2.0 / s->winsize;
+   s->out[0] = compspec->data[0];
+   s->out[1] = compspec->data[s->winsize / 2];
+   for (i = 1; i < s->fft_size - 1; i++) {
+diff --git a/Build/CMakeModules/ProjectCopyExecutable.cmake b/Build/CMakeModules/ProjectCopyExecutable.cmake
+index 11ece73f..82eeb607 100644
+--- a/Build/CMakeModules/ProjectCopyExecutable.cmake
++++ b/Build/CMakeModules/ProjectCopyExecutable.cmake
+@@ -14,7 +14,6 @@ function(project_copy_executable TARGET_NAME)
+   # copy exe into dist dir as POST_BUILD step
+   add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+       COMMAND ${CMAKE_COMMAND} -E make_directory ${TARGET_PATH}
+-      COMMAND ${CMAKE_COMMAND} -E echo \"copy $<TARGET_FILE:${TARGET_NAME}> -> ${TARGET_FILE_PATH}\"
+       COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${TARGET_NAME}> ${TARGET_FILE_PATH})
+   # set dest path
+   if(ARGV1)
+diff --git a/Source/CMakeLists.txt b/Source/CMakeLists.txt
+index 4169d3df..afb4d31a 100644
+--- a/Source/CMakeLists.txt
++++ b/Source/CMakeLists.txt
+@@ -19,8 +19,8 @@ if(POLICY CMP0175)
+ endif()
+ 
+ if(WIN32)
+-  # ensure Windows 8.1 Desktop SDKs is used in Visual CPP solutions
+-  set(CMAKE_SYSTEM_VERSION 8.1 CACHE STRING INTERNAL FORCE)
++  # ensure Windows 10 Desktop SDKs is used in Visual CPP solutions
++  set(CMAKE_SYSTEM_VERSION 10.0 CACHE STRING INTERNAL FORCE)
+   # enable solution folders for Visual CPP
+   set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+ endif(WIN32)
+@@ -134,7 +134,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+ elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DMCompiler_VisualCPP")
+   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /DDEBUG /Zi")
+-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -D_UNICODE -D_ITERATOR_DEBUG_LEVEL=0 -D_SECURE_SCL=0")
++  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -D_UNICODE -DUNICODE -D_ITERATOR_DEBUG_LEVEL=0 -D_SECURE_SCL=0")
+   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP /GS- /GF /Gy /W4 /WX /bigobj")
+   if(ARCH MATCHES "i386")
+     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /arch:SSE2")
+diff --git a/Source/Crawler/XCrawler/CMakeLists.txt b/Source/Crawler/XCrawler/CMakeLists.txt
+index 63b1aa63..dbd01550 100644
+--- a/Source/Crawler/XCrawler/CMakeLists.txt
++++ b/Source/Crawler/XCrawler/CMakeLists.txt
+@@ -5,6 +5,12 @@ include_directories(../../../3rdParty/Boost/Dist)
+ project_source_files(PROJECT_SOURCE_FILES)
+ add_executable(XCrawler ${PROJECT_SOURCE_FILES})
+ set_property(TARGET XCrawler PROPERTY FOLDER "Crawler")
++if(WIN32)
++  target_include_directories(XCrawler PRIVATE
++    ${CMAKE_SOURCE_DIR}/../3rdParty/Aubio/Win
++    ${CMAKE_SOURCE_DIR}/../3rdParty/Aubio/Dist/src)
++  target_compile_options(XCrawler PRIVATE $<$<COMPILE_LANGUAGE:C>:/MT>)
++endif()
+ 
+ # internal lib dependencies
+ target_link_libraries(XCrawler FeatureExtraction)
+@@ -58,5 +64,4 @@ else()
+ endif()
+ add_custom_command(TARGET XCrawler POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E make_directory ${TARGET_PATH}
+-    COMMAND ${CMAKE_COMMAND} -E echo \"copy ${SRC_PATH} -> ${TARGET_PATH}\"
+     COMMAND ${CMAKE_COMMAND} -E copy_directory ${SRC_PATH} ${TARGET_PATH})
+diff --git a/Source/Crawler/XCrawler/Source/Crawler.cpp b/Source/Crawler/XCrawler/Source/Crawler.cpp
+index b8835900..e40ba2e2 100644
+--- a/Source/Crawler/XCrawler/Source/Crawler.cpp
++++ b/Source/Crawler/XCrawler/Source/Crawler.cpp
+@@ -27,6 +27,7 @@
+ #include <list>
+ #include <stdexcept>
+ #include <cstdlib>
++#include <fstream>
+ 
+ #if defined(MWindows)
+   #include <windows.h> // for SConsoleCtrlHandler only
+@@ -82,8 +83,8 @@ static volatile bool sAbortProcessing = false;
+ 
+ namespace TProductDescription
+ {
+-  TString ProductName() { return "AFEC Crawler"; }
+-  TString ProductVendorName() { return "AFEC"; }
++  TString ProductName() { return "Sample Clusters Analyzer"; }
++  TString ProductVendorName() { return "Polarity (AFEC fork)"; }
+   TString ProductProjectsLocation() { return "Crawler/XCrawler"; }
+ 
+   // use the AFEC GUI's version
+@@ -179,6 +180,8 @@ int gMain(const TList<TString>& Arguments)
+       "' or '" + std::string(MDefaultHighLevelDatabaseName) + "', depending on the level. "
+       "When no directory or file is specified, the database will be written into the current "
+       "working dir.").c_str())
++    ("paths-file", boost::program_options::value<std::string>(),
++      "Read absolute audio paths from a UTF-8 file, one path per line.")
+     ("paths", boost::program_options::value<std::vector<std::string>>(),
+       "One or more paths to a folder or single audio file which should be analyzed. "
+       "Can also be passed as last (positional) argument.\n"
+@@ -373,7 +376,25 @@ int gMain(const TList<TString>& Arguments)
+         }
+       }
+     }
+-    else
++    if (ProgramVariablesMap.find("paths-file") != ProgramVariablesMap.end())
++    {
++      const TString ListPath = ArgumentToString(ProgramVariablesMap["paths-file"]);
++      #if defined(MWindows)
++      std::ifstream Input(ListPath.Chars());
++      #else
++      std::ifstream Input(ListPath.StdCString(TString::kFileSystemEncoding));
++      #endif
++      if (!Input) throw std::runtime_error("Cannot open audio path list");
++      std::string Line;
++      while (std::getline(Input, Line))
++      {
++        if (!Line.empty() && Line.back() == '\r') Line.pop_back();
++        if (Line.empty()) throw std::runtime_error("Empty audio path in list");
++        const TString Path(Line.c_str(), TString::kUtf8);
++        if (!TFile(Path).Exists()) throw std::runtime_error("Audio path does not exist");
++        DirectoriesOrFiles.Append(Path);
++      }
++    }
+     {
+       // check if we got any paths to crawl
+       if (DirectoriesOrFiles.IsEmpty())
+diff --git a/Source/Crawler/XCrawler/Source/WinAubioFft.c b/Source/Crawler/XCrawler/Source/WinAubioFft.c
+new file mode 100644
+index 00000000..bfcacc88
+--- /dev/null
++++ b/Source/Crawler/XCrawler/Source/WinAubioFft.c
+@@ -0,0 +1,4 @@
++/* GPL-3.0-or-later: compile the vendored Aubio FFT wrapper with portable
++ * normalization matching its IPP branch. No Intel runtime is required. */
++#define HAVE_CONFIG_H 1
++#include "../../../../3rdParty/Aubio/Dist/src/spectral/fft.c"

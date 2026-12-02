@@ -9,6 +9,7 @@ This repository develops Polarity's application mods for Bitwig Studio. Authors 
 | Design or troubleshoot a native mod window | [Window layout and host checks](docs/mod-development.md#design-and-test-a-resizable-mod-window) for control grouping, spacing, resize behavior and package regressions. |
 | Work on an existing mod | [Scale Fold](scale-fold/README.md), [Step Sequencer](step-sequencer/README.md), [Note Intervals](note-intervals/README.md), [Chord Tools](chord-tools/README.md), [Repitch Transpose](repitch-transpose/README.md), [Shape Amounts](shape-amounts/README.md), [External Audio Editor](external-audio-editor/README.md), [Scalpel Stem Separation](scalpel-stems/README.md), [Dettato Audio to MIDI](dettato-audio-to-midi/README.md), [Remember Live Preview](popup-live-preview/README.md), [Lock States](lock-states/README.md), or [Multi Bus EQ](multi-bus-eq/README.md). Each mod directory contains its own `mod.json`, `build.json`, and `src/`. |
 | Work on the local project CLI or MCP bridge | [Agent Bridge](agent-bridge/README.md). |
+| Work on the sample map and browser interaction | [Sample Clusters](sample-clusters/README.md). |
 | Work on the project tutorial recorder | [Production Logger](production-logger/README.md). |
 | Build or verify release ZIPs | [Release guide](docs/releasing.md) and [local build script](tools/build_releases.py). |
 | Publish mods for Patchbay Launcher or configure a fork | Follow the [shared packaging manifest](docs/patchbay-launcher.md#mods). |
@@ -21,6 +22,12 @@ For music production, reuse the running Agent Bridge and verify the requested
 changes with a representative check. Use the current shell for tests. If a
 test needs a separate visible launch shell, run it as a one-shot command
 (`cmd /c`) and close any test shell you opened once the run finishes.
+
+For live Bitwig tests, use Robert's normal installation and profile through
+Patchbay. Verify that every running Bitwig Studio instance has exited cleanly
+before restarting it. Keep a single Bitwig instance and launch it through
+Patchbay instead of opening a separate terminal or QA profile. Preserve any
+unsaved work when closing the running instance.
 
 Maintain the shared launcher manifest in this repository and copy it verbatim
 to `docs/patchbay-launcher.md` in [bitwig-devices](https://github.com/polarity/bitwig-devices)
