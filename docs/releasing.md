@@ -50,7 +50,12 @@ To build Note Intervals or Chord Tools, pass `--mod note-intervals` or `--mod ch
 
 After building, the builder imports the new ZIPs with the bundle's released loader into an isolated folder, verifies their checksums and availability, and runs Patchbay's offline preparation together with the frameworks each `build.json` pins. A failure prints the preparation log without the passed verifications, reports `PREFLIGHT_FAILED` and stops before any ZIP reaches its final path. Preparation needs Bitwig's `jre` folder next to `bin`; for a bare folder of reference JARs, pass `--verification-runtime <Bitwig jre folder>`. Only the reference build named in `built_against` is prepared. To check a finished ZIP against another Bitwig version or platform, run [check_package.py](../tools/check_package.py) with `--package` (repeatable), `--patchbay-release`, `--jdk-bin`, `--bitwig-bin`, the matching `--map-directory` and a fresh `--out`.
 
-The builder generates one versioned ZIP per mod in `dist/`. Use `--out` to choose a fresh folder for a repeat build. Each ZIP includes the compiled helper, generated manifest, sources and checksums. Use **Mods → Add Mod…** in Patchbay to import the ZIP.
+The builder creates one versioned tester ZIP per mod directly in `dist/`. It
+copies the verified bytes into a file created in the output directory so the ZIP
+inherits that directory's Windows permissions. Use `--out` for isolated
+verification builds. Before handing off a tester ZIP, open the exact file in
+`dist/` under the desktop Windows account and verify its contents. Use
+**Mods → Add Mod…** in Patchbay to import the ZIP.
 
 For Agent Bridge, pass `--mod agent-bridge` and use stock Windows Bitwig
 6.1.7 with Patchbay 0.36.0-dev.17. The ZIP includes its Python CLI and stdio
@@ -259,6 +264,58 @@ complete clip workflows and project reopening require live tests; offline
 preparation does not validate them. Morphing remains unimplemented.
 
 ### Step Sequencer and Scale Fold preflight
+
+Use `--mod step-sequencer` for the Step Sequencer candidate. Dev.7 was built
+against stock Windows Bitwig 6.1.3 with Patchbay 0.36.0-dev.17 and Framework:
+Piano Roll 0.2.0-dev.1.
+
+Compile [StepGrid.java](../step-sequencer/src/com/bitwig/mods/stepsequencer/StepGrid.java)
+and [StepGridTest.java](../step-sequencer/test/StepGridTest.java) with JDK 21 or
+newer into a temporary class directory. Run
+`com.bitwig.mods.stepsequencer.StepGridTest` to check drawing length, partial
+pages, playhead boundaries, held notes, ambiguous cells and stroke interpolation
+in all six layouts.
+
+Dev.7 passed import, checksum and offline preparation alongside Scale Fold
+dev.4 on Windows 6.1.3 and 6.1.7, macOS 6.1.7 and Linux 6.1.7. The
+Step Sequencer and Piano Roll framework references matched all 24 released
+Patchbay map packs across Bitwig 6.0, 6.0.11, 6.1 through 6.1.4 and 6.1.7.
+The map check covers the packaged helper references and manifest targets.
+The Windows 6.1.7 live check opened all six layouts in a four-bar Arranger
+clip, drew five 1/32 notes in a single stroke and removed them with one Undo.
+Follow advanced the page during looped playback. Manual navigation disabled
+Follow, and Drum/Hybrid reopened from the sequencer. The package awaits
+Robert's acceptance before publication.
+
+Dev.8 moves pitch and pad labels into the Detail Editor's left sidebar.
+It passed the Windows 6.1.3 build preflight and offline preparation
+alongside Scale Fold on Windows, macOS and Linux 6.1.7. Live layout
+verification is pending. Check row alignment when resizing the Detail Editor
+and switching between 16 and 32 steps, and check both row-scroll arrows.
+
+Dev.9 adds Lane Loops. Compile and run
+[`LaneLoopsTest`](../step-sequencer/test/LaneLoopsTest.java) alongside
+`StepGridTest` to check the common period, fixed cycles, reverse playback,
+note boundaries and settings encoding. Both tests passed against the packaged
+helper. Dev.9 passed the Windows 6.1.3 build preflight and offline preparation
+with Scale Fold on Windows, macOS and Linux 6.1.7. Its helper references matched
+all 24 Patchbay 0.36.0-dev.17 map packs.
+
+On Windows 6.1.7, the packaged build produced a 15-bar Arranger copy for
+16- and 15-step lanes. Adding a step kept its length, Undo reverted the
+direction and generated notes together, and reopening the saved project
+restored the lane lengths and pattern. During development, the Launcher check
+also covered independent playheads, fixed loop length and Bake. The package
+awaits Robert's acceptance before publication.
+
+Dev.10 exposes lane length and direction on the selected clip. Windows
+6.1.7 checks covered a two-page pattern with shortened and restored steps,
+reverse playback and Undo, Arranger collision fallback, and a 60-beat
+Launcher loop with its stop marker at 16.1.1. Both standalone tests passed
+against the packaged helper. The ZIP passed the Windows 6.1.3 build preflight
+and offline preparation with Scale Fold on Windows, macOS and Linux 6.1.7.
+Its references matched all 24 Patchbay 0.36.0-dev.17 map packs. The tester ZIP
+is directly in `dist` and was opened under Robert's desktop Windows account.
 
 The release builder checks the compiled helpers for Bitwig's generic widget child-removal call. The old Step Sequencer hook used that call to move the Drum/Hybrid button and could leave it without a parent during layout. A matching call reports `PREFLIGHT_FAILED` with the method reference and stops the build before the ZIPs reach their final paths.
 
