@@ -3,9 +3,9 @@
   "mod": {
     "id": "step-sequencer",
     "name": "Piano Roll: Step Sequencer",
-    "version": "0.1.0-dev.6",
+    "version": "0.1.0-dev.10",
     "author": "Polarity",
-    "description": "Adds a sixteenth-note grid with a playhead to the Detail Editor. Toggle or draw steps and drag set steps to edit velocity, offset, length, repeat, pitch, or chance.",
+    "description": "Adds a 16- or 32-step grid to the Detail Editor with independent lane lengths and directions in Lane Loops clips. Draw steps and edit velocity, offset, length, repeat, pitch, or chance.",
     "documentation": "readme"
   },
   "built_against": {

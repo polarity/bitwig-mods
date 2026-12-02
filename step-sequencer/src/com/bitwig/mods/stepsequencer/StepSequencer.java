@@ -94,33 +94,35 @@ public final class StepSequencer {
                 return;
             }
             ArrayList<dvm> nativeContent = new ArrayList<>();
-            if (!collectHeaderContent(left.n_(1), nativeContent)) {
+            FLM modeStrip = collectHeaderContent(left.n_(1), nativeContent);
+            if (modeStrip == null) {
                 MOD.log("Could not find the Detail Editor mode strip");
                 return;
             }
             nativeContent.add(right.n_(0));
             nativeContent.add(right.n_(1));
-            view(panel).mount(right, nativeContent);
+            view(panel).mount(right, modeStrip, nativeContent);
         } catch (RuntimeException | LinkageError failure) {
             MOD.log("Could not mount the Steps view", failure);
         }
     }
 
-    private static boolean collectHeaderContent(dvm widget, List<dvm> content) {
-        if (widget instanceof FLM) {
-            return true;
+    private static FLM collectHeaderContent(dvm widget, List<dvm> content) {
+        if (widget instanceof FLM modeStrip) {
+            return modeStrip;
         }
         for (int i = 0; i < widget.fQN(); i++) {
-            if (collectHeaderContent(widget.n_(i), content)) {
+            FLM modeStrip = collectHeaderContent(widget.n_(i), content);
+            if (modeStrip != null) {
                 for (int j = 0; j < widget.fQN(); j++) {
                     if (j != i) {
                         content.add(widget.n_(j));
                     }
                 }
-                return true;
+                return modeStrip;
             }
         }
-        return false;
+        return null;
     }
 
     @Hook(target = aZK.class, method = "vhT(LaRB;Lbjf;Ljava/util/EnumSet;)V", at = At.ENTRY)
@@ -167,13 +169,16 @@ public final class StepSequencer {
             this.panel = panel;
         }
 
-        void mount(dWx right, List<dvm> content) {
+        void mount(dWx right, FLM modeStrip, List<dvm> content) {
             nativeContent = content.toArray(dvm[]::new);
             wasVisible = new boolean[nativeContent.length];
             steps = new StepWidget(panel.fpo(), this);
             steps.H_();
             steps.eHZ(false);
             right.znu(steps);
+            if (modeStrip.acx() instanceof dWx sidebar && sidebar.WAY() == sD.vhT) {
+                steps.mountRowLabels(sidebar);
+            }
             setActive(ACTIVE_EDITORS.containsKey(panel.fpo()));
         }
 
@@ -207,7 +212,7 @@ public final class StepSequencer {
                 }
                 nativeContent[i].eHZ(!enabled && wasVisible[i]);
             }
-            steps.eHZ(enabled);
+            steps.setVisible(enabled);
         }
     }
 }

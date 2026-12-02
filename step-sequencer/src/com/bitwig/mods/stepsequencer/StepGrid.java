@@ -4,28 +4,57 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 final class StepGrid {
-    static final int STEPS = 16;
-    static final double STEP = 0.25;
-    static final double TIME_INCREMENT = STEP / 4;
+    static final double DEFAULT_NOTE_LENGTH = 0.25;
     private static final double NATIVE_TICK = 1.0 / 1048576;
-    private static final double PAGE = STEPS * STEP;
     private static final double EPSILON = 1e-9;
 
-    record Range(double start, double end) {
+    record Layout(int columns, int division) {
+        Layout {
+            columns = columns == 32 ? 32 : 16;
+            division = switch (division) {
+                case 8, 32 -> division;
+                default -> 16;
+            };
+        }
+
+        double step() { return 4.0 / division; }
+        double pageLength() { return columns * step(); }
+        double increment() { return step() / 4; }
+        int beatInterval() { return division / 4; }
+    }
+
+    record Range(double start, double end, Layout layout) {
         int pages() {
-            return Math.max(1, (int) Math.ceil((end - start - EPSILON) / PAGE));
+            return Math.max(1, (int) Math.ceil((end - start - EPSILON) / layout.pageLength()));
         }
 
         double beat(int page, int column) {
-            return start + page * PAGE + column * STEP;
+            return start + page * layout.pageLength() + column * layout.step();
+        }
+
+        double pageEnd(int page) {
+            return Math.min(end, beat(page + 1, 0));
+        }
+
+        double cellEnd(double cellStart) {
+            return Math.min(end, cellStart + layout.step());
+        }
+
+        double noteLength(double cellStart) {
+            return Math.min(DEFAULT_NOTE_LENGTH, cellEnd(cellStart) - cellStart);
+        }
+
+        int playbackPage(double beat) {
+            return Double.isFinite(beat) && beat >= start && beat < end
+                    ? Math.min(pages() - 1, (int) ((beat - start) / layout.pageLength())) : -1;
         }
 
         int playbackColumn(int page, double beat) {
             double first = beat(page, 0);
-            if (!Double.isFinite(beat) || beat < first || beat >= Math.min(end, first + PAGE)) {
+            if (!Double.isFinite(beat) || beat < first || beat >= pageEnd(page)) {
                 return -1;
             }
-            return (int) ((beat - first) / STEP);
+            return (int) ((beat - first) / layout.step());
         }
     }
 
@@ -37,18 +66,19 @@ final class StepGrid {
         }
     }
 
-    static Placement offset(Event<?> note, double cellStart, double clipEnd, int increments) {
+    static Placement offset(Event<?> note, double cellStart, Range range, int increments) {
         double length = note.end() - note.start();
-        double latest = Math.min(cellStart + STEP - NATIVE_TICK, clipEnd - length);
+        double latest = Math.min(range.cellEnd(cellStart) - NATIVE_TICK, range.end() - length);
         // Existing notes can extend beyond the editable range. Leave those tails intact.
         latest = Math.max(note.start(), latest);
-        double start = Math.clamp(note.start() + increments * TIME_INCREMENT, cellStart, latest);
+        double start = Math.clamp(note.start() + increments * range.layout().increment(), cellStart, latest);
         return new Placement(note.key(), start, start + length);
     }
 
-    static Placement length(Event<?> note, double clipEnd, int increments) {
-        double minimum = Math.min(note.end(), note.start() + TIME_INCREMENT);
-        double end = Math.clamp(note.end() + increments * TIME_INCREMENT, minimum, Math.max(note.end(), clipEnd));
+    static Placement length(Event<?> note, Range range, int increments) {
+        double increment = range.layout().increment();
+        double minimum = Math.min(note.end(), note.start() + increment);
+        double end = Math.clamp(note.end() + increments * increment, minimum, Math.max(note.end(), range.end()));
         return new Placement(note.key(), note.start(), end);
     }
 
@@ -99,16 +129,16 @@ final class StepGrid {
     }
 
     /** Visit intermediate cells when the pointer travels farther than one cell between mouse events. */
-    static void trace(int from, int to, IntConsumer visit) {
-        int column = from % STEPS;
-        int row = from / STEPS;
-        int dx = to % STEPS - column;
-        int dy = to / STEPS - row;
+    static void trace(int columns, int from, int to, IntConsumer visit) {
+        int column = from % columns;
+        int row = from / columns;
+        int dx = to % columns - column;
+        int dy = to / columns - row;
         int distance = Math.max(Math.abs(dx), Math.abs(dy));
         for (int i = 1; i <= distance; i++) {
             int x = column + (int) Math.round((double) dx * i / distance);
             int y = row + (int) Math.round((double) dy * i / distance);
-            visit.accept(y * STEPS + x);
+            visit.accept(y * columns + x);
         }
     }
 }

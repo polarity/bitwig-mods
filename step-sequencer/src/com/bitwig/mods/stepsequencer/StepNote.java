@@ -21,17 +21,23 @@ record StepNote(Note note, int repeat, double chance) {
     }
 
     void setRepeatCount(int count) {
-        edit("Set Step Repeat", event -> {
-            event.iCL(count - 1);
-            event.THY(count > 1);
-        });
+        edit("Set Step Repeat", event -> writeRepeat(count));
     }
 
     void setChance(int percent) {
-        edit("Set Step Chance", event -> {
-            event.THY(percent / 100.0);
-            event.k31(percent < 100);
-        });
+        edit("Set Step Chance", event -> writeChance(percent));
+    }
+
+    void writeRepeat(int count) {
+        LYu event = (LYu) note.bitwigNote();
+        event.iCL(count - 1);
+        event.THY(count > 1);
+    }
+
+    void writeChance(int percent) {
+        LYu event = (LYu) note.bitwigNote();
+        event.THY(percent / 100.0);
+        event.k31(percent < 100);
     }
 
     private void edit(String label, java.util.function.Consumer<LYu> update) {
