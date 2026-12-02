@@ -52,6 +52,84 @@ fn run(db: &Path, command: &str, engine: &str, input: &str) -> String {
 }
 
 #[test]
+fn cached_bass_snapshot_preserves_native_and_transient_caches_and_corrections() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("Samples");
+    fs::create_dir(&root).unwrap();
+    for name in ["Kick.wav", "Pad.wav"] {
+        fs::write(root.join(name), sequence()).unwrap();
+    }
+    let db = temp.path().join("test.sqlite");
+    run(
+        &db,
+        "configure",
+        "none",
+        &format!("{}\n", hex::encode(root.to_str().unwrap())),
+    );
+    let conn = Connection::open(&db).unwrap();
+    let mut scores = vec![0.; 29];
+    scores[15] = 0.9;
+    scores[0] = 0.1;
+    let payload = serde_json::json!({"status":"succeeded","classes_VS":["Loop"],
+        "category_signature_VR":scores,"base_note_R":38.,"pitch_confidence_R":0.85,
+        "harmonicity_R":0.74,"base_note_confidence_R":0.0})
+    .to_string();
+    conn.execute("INSERT INTO audio_analysis SELECT path,size,modified_ns,'fixture',?1,'OTHER',2,0,NULL FROM files",[&payload]).unwrap();
+    conn.execute("INSERT INTO loop_analysis SELECT path,size,modified_ns,engine_key,'transients-v1',NULL,'{}' FROM audio_analysis",[]).unwrap();
+    let snapshot = run(&db, "snapshot", "none", "");
+    assert!(
+        snapshot
+            .lines()
+            .filter(|l| l.starts_with("POINT\t"))
+            .all(|l| l.split('\t').nth(11) == Some("BASS"))
+    );
+    assert!(!snapshot.contains("PROGRESS\tNATIVE"));
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM audio_analysis WHERE category='OTHER' AND payload=?1",
+            [&payload],
+            |r| r.get::<_, usize>(0)
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(conn.query_row("SELECT count(*) FROM loop_analysis WHERE revision='transients-v1' AND category IS NULL AND evidence='{}'",[],|r|r.get::<_,usize>(0)).unwrap(),2);
+    // A prior positive drum decision has precedence over the new bass projection.
+    conn.execute(
+        "UPDATE loop_analysis SET category='DRUMS' WHERE path=?1",
+        [root.join("Kick.wav").to_str().unwrap()],
+    )
+    .unwrap();
+    assert!(
+        run(&db, "snapshot", "none", "")
+            .lines()
+            .any(|l| l.starts_with("POINT\t") && l.split('\t').nth(11) == Some("DRUMS"))
+    );
+    let corrected = run(
+        &db,
+        "feedback",
+        "none",
+        &format!(
+            "{}\nPAD\n\n\n\n",
+            hex::encode(root.join("Pad.wav").to_str().unwrap())
+        ),
+    );
+    assert!(
+        corrected
+            .lines()
+            .any(|l| l.starts_with("POINT\t") && l.split('\t').nth(7) == Some("PAD"))
+    );
+    conn.execute("UPDATE audio_analysis SET category='LEAD'", [])
+        .unwrap();
+    assert!(
+        run(&db, "snapshot", "none", "")
+            .lines()
+            .filter(|l| l.starts_with("POINT\t"))
+            .all(|l| l.split('\t').nth(11) == Some("LEAD"))
+    );
+}
+
+#[test]
 #[ignore = "requires SAMPLE_CLUSTERS_TEST_ANALYZER"]
 fn transient_pass_backfills_without_reanalysis_and_preserves_corrections() {
     let engine = std::env::var("SAMPLE_CLUSTERS_TEST_ANALYZER").unwrap();

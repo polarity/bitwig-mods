@@ -7,6 +7,37 @@ integration, which invoked an installed Sononym Crawler.
 Purpose: Reuse the actual audio-analysis/classification algorithm family without
 requiring a Sononym installation, and document measured compatibility precisely.
 
+## Public model package
+
+Dev.42 uses the public models from the pinned AFEC revision and supersedes the
+private dev.40/41 comparison testers. Both model files are verified against
+upstream Git contents, including Git LFS hashes when applicable, before the
+default build may label them `afec-public`. Explicit private model inputs remain
+an opt-in development facility; they are not used in dev.42.
+
+Model SHA-256 values:
+
+- `OneShot-Categories.model`: `d7268a84027c364f7861826fb99dbdac87c993643dcc51afc1033d60e7d6c6b0`
+- `OneShot-vs-Loops.model`: `c6835168fc05f82d25f11455f23ff3842bc7b7c083ce6555608cba55f2070e66`
+
+Changing from the private comparison weights requires one full native analysis
+and regeneration of transient evidence. The existing content-based engine key
+handles this; old model results must not be relabeled as public-model results.
+Explicit user corrections are independent and preserved. The inference rules
+below remain unchanged; their private-model measurements are historical and do
+not establish recognition quality with the public weights.
+
+A fresh-analysis check of 320 existing originals with dev.42/public weights
+recognized all 24 reported upright-bass examples and 9/11 reported drum examples.
+Of 64 samples previously labeled Drums by the private-model transient pass,
+56 received a drum-family category with the public models; seven became Other
+and one received another category. This measures a model-change regression set,
+not human precision/recall. The second run reused all public-model results and
+reported zero pending analysis. Evidence is local at
+`E:/CodexTemp/sample-clusters-public42/report.json`. Native integration tests,
+including tonal/mixed controls, also pass with these public models. Native
+browser acceptance of dev.42 remains pending.
+
 ## Audio-only contract
 
 Category, Loop/One-shot and note detection use decoded audio only. File/folder text
@@ -17,7 +48,7 @@ they do not overwrite other native predictions. Description search is out of sco
 
 ## Loop category inference
 
-Status: Implemented in dev.40 as a separate, conservative inference pass. Native
+Status: Dev.40 adds a transient pass; dev.41 adds a cached Bass projection. Native
 AFEC predictions and the historical Sononym agreement checks below remain intact.
 
 AFEC calculates a category signature for loops but deliberately clears the
@@ -87,8 +118,44 @@ decision. Evidence remains local at
 Portable tests cover consensus, insufficient events, silence and invalid/model
 non-drum scores. Native integration additionally checks repeated tonal and mixed
 audio, contradictory names, cache backfill/reuse, revision invalidation, unchanged
-original payloads, and manual correction precedence. Native browser acceptance
-of dev.40 remains pending; offline package preparation is a separate check.
+original payloads, and manual correction precedence. Robert confirmed that
+dev.40 identifies most drum examples in the native browser after the full pass;
+some drum loops remain Other. Offline package preparation is a separate check.
+
+### Cached Bass projection
+
+Dev.41 examines the original cached full-file signature only for native Loop +
+Other after applying a valid positive transient decision. A Bass label requires
+the pinned Bass & LowKeys score to represent at least 0.65 of the sum of all 29
+nonnegative finite category weights, **including None**. The cached pitch-register
+estimate must be MIDI 20–52, overall `pitch_confidence_R` >= 0.65 and harmonicity
+>= 0.55. A moving bass line need not have a confident single base note; the
+separate base-note confidence does not veto it. These are engineering gates,
+not calibrated probabilities. They do not distinguish upright from synth bass.
+
+This is a snapshot projection: no new model invocation, audio decoding, database
+rewrite or transient revision bump occurs. `transients-v1` evidence and all
+original analyzer bytes are retained. Completed unchanged libraries have no new
+pending analysis. Existing native categories, positive Drums decisions and manual
+corrections retain precedence. Residual low Bass scores under a dominant None
+class are never renormalized into a category by excluding None.
+
+A read-only-source audit on 2026-12-02 copied 184 records into an isolated test
+database. The new snapshot returned Bass for 23/24 reported upright-bass examples
+(12 supplied basenames at two distinct source locations), including all 12 from
+the 160dB collection shown in the screenshot. The remaining duplicate stayed
+Other under the conservative model-strength gate. All 64 cached drum decisions
+and 96 existing native Bass/Lead/Pad/Voice categories were preserved. Native
+payloads and transient-cache rows were byte-for-byte unchanged and pending work
+was zero. These controls are previous model decisions, not a human-labeled
+accuracy benchmark. Evidence: `E:/CodexTemp/sample-clusters-bass41/report.json`.
+Adapter tests cover names, None dominance, register/periodicity/harmonicity
+gates, scale-invariant score normalization, positive drum precedence, existing
+categories and explicit corrections. Dev.41 native browser acceptance is pending.
+
+The reported `Breaks 03-03` variant remains Other because only four of its eight
+excerpt scores meet the strong-drum gate. This update does not loosen that gate
+or special-case the file identity.
 
 ## Independent implementation
 

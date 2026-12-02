@@ -270,9 +270,82 @@ pub fn analyze(db: &mut Connection, out: &mut impl Write) -> Result<()> {
 
 pub const VALID_REVISION: &str = REVISION;
 
+/// Recover a strong full-file Bass prediction suppressed by AFEC's Loop gate.
+/// Unlike transient classification this is a cheap cache projection, so changes
+/// to its decision gates must not invalidate the expensive transient cache.
+pub fn cached_bass(data: &Value) -> Option<&'static str> {
+    if data["status"].as_str()? != "succeeded"
+        || data["classes_VS"].as_array()?.first()?.as_str()? != "Loop"
+    {
+        return None;
+    }
+    let scores = data["category_signature_VR"].as_array()?;
+    if scores.len() != 29 {
+        return None;
+    }
+    let weights: Vec<f64> = scores
+        .iter()
+        .map(|value| value.as_f64().filter(|n| n.is_finite() && *n >= 0.))
+        .collect::<Option<_>>()?;
+    let total: f64 = weights.iter().sum();
+    let bass = weights[15];
+    let register = data["base_note_R"].as_f64()?;
+    let periodicity = data["pitch_confidence_R"].as_f64()?;
+    let harmonicity = data["harmonicity_R"].as_f64()?;
+    // Keep None in the denominator: tiny residual bass scores are not evidence.
+    // Periodicity supports moving bass lines even when one fixed note is uncertain.
+    (total.is_finite()
+        && total > 0.
+        && bass / total >= 0.65
+        && (20.0..=52.0).contains(&register)
+        && periodicity.is_finite()
+        && periodicity >= 0.65
+        && harmonicity.is_finite()
+        && harmonicity >= 0.55)
+        .then_some("BASS")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bass_projection_requires_model_evidence_and_low_harmonic_pitch() {
+        let mut weights = vec![0.; 29];
+        weights[0] = 0.1;
+        weights[15] = 0.9;
+        let good = json!({"status":"succeeded","classes_VS":["Loop"],
+            "category_signature_VR":weights,"base_note_R":38.,
+            "pitch_confidence_R":0.85,"harmonicity_R":0.74,
+            "base_note_confidence_R":0.0,"filename":"Snare Pad F# Major.wav"});
+        assert_eq!(cached_bass(&good), Some("BASS"));
+        for (field, value) in [
+            ("base_note_R", json!(64.)),
+            ("pitch_confidence_R", json!(0.3)),
+            ("harmonicity_R", json!(0.2)),
+            ("classes_VS", json!(["OneShot"])),
+            ("pitch_confidence_R", Value::Null),
+        ] {
+            let mut bad = good.clone();
+            bad[field] = value;
+            assert_eq!(cached_bass(&bad), None, "{field}");
+        }
+        let mut unknown = good.clone();
+        unknown["category_signature_VR"][0] = json!(0.99);
+        unknown["category_signature_VR"][15] = json!(0.01);
+        assert_eq!(cached_bass(&unknown), None, "None must not be discarded");
+        let mut invalid = good.clone();
+        invalid["category_signature_VR"][0] = json!(-1.);
+        assert_eq!(cached_bass(&invalid), None);
+        let mut renamed = good.clone();
+        renamed["filename"] = json!("Upright Bass.wav");
+        assert_eq!(cached_bass(&renamed), cached_bass(&good));
+        // AFEC weights are normalized relative strengths, not absolute probabilities.
+        let mut scaled = good.clone();
+        scaled["category_signature_VR"][0] = json!(0.001);
+        scaled["category_signature_VR"][15] = json!(0.009);
+        assert_eq!(cached_bass(&scaled), Some("BASS"));
+    }
 
     #[test]
     fn consensus_rejects_tonal_mixed_unknown_and_sparse_evidence() {

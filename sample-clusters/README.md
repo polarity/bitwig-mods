@@ -1,6 +1,6 @@
 # Sample Clusters
 
-Tester build dev.40 for Bitwig Studio 6.1.7 on Windows x64. Requires Patchbay
+Tester build dev.42 for Bitwig Studio 6.1.7 on Windows x64. Requires Patchbay
 0.36.0-dev.17 with **Framework: Browser** 0.4.0-dev.1 and **Framework: Settings**.
 
 Sample Clusters indexes selected folders and shows the samples in Bitwig's
@@ -113,6 +113,12 @@ explicitly supplied current Sononym weights copied into the package. Those model
 sets produce different classifications. See the [standalone engine contract](docs/sononym-engine.md)
 for provenance, measured agreement and remaining codec differences.
 
+Dev.42 ships the public AFEC models and supersedes the private dev.40/41 tester
+packages. The build verifies public model bytes against the pinned upstream
+commit. Switching from the private models invalidates their audio and transient
+analysis caches, so one full analysis is required. Manual corrections are retained.
+The drum-loop pass and cached Bass inference remain enabled with the public models.
+
 **Automatic classification must use audio only.** Filenames and folders supply
 no category, Loop/One-shot or note/key hints and no training labels. They remain
 available for file identity, display and explicit text search. Manual corrections
@@ -222,6 +228,12 @@ Tonal and ambiguous results stay Other; existing categories and manual
 corrections retain precedence. This is a broad Drums label, not a kick/snare
 classification of the whole loop. The first opening backfills these results;
 the original full-file analysis is reused and completed batches are cached.
+Dev.41 also exposes strong cached Bass predictions for Other loops when low
+pitch register, pitch periodicity and harmonicity support the model. This uses
+existing descriptors immediately and retains the dev.40 transient cache; it
+does not start another audio-analysis pass on an unchanged, completed library.
+This cache-only behavior assumes the analyzer/model bytes stay identical;
+the dev.42 switch to public models requires fresh analysis as described above.
 See [loop category inference](docs/sononym-engine.md#loop-category-inference)
 for the decision rules, codec limits and validation scope.
 A stable note can come from the audio estimate. No complete key or mode is

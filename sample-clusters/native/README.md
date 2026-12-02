@@ -42,7 +42,12 @@ thresholds to fit reference labels.
 `--source`, `--build`, and `--out` override build paths. `--models` explicitly
 selects model inputs for local experiments. Such inputs are copied once;
 the resulting directory needs no original application or model directory.
-The standard release build uses AFEC's public models. An explicit private
+The standard release build uses AFEC's public models.
+The default build checks each public model against the pinned upstream Git
+contents (or its recorded Git LFS SHA-256). Locally replaced weights fail this
+check instead of being mislabeled public. Dev.42 tester packages use this default.
+
+An explicit private
 model input is recorded separately in provenance and does not become public
 AFEC model data. Private experiment packages are not public release artifacts.
 

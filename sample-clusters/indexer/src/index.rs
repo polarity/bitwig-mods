@@ -577,7 +577,7 @@ pub fn snapshot(
             let corrected_form: Option<String> = row.get(7)?;
             let root: Option<String> = row.get(8)?;
             let mode: Option<String> = row.get(9)?;
-            let detected: Option<String> = row.get(10)?;
+            let mut detected: Option<String> = row.get(10)?;
             let native_features: Option<Vec<u8>> = row.get(11)?;
             let size: i64 = row.get(12)?;
             let modified: i64 = row.get(13)?;
@@ -591,6 +591,12 @@ pub fn snapshot(
             if let Some(data) =
                 payload.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             {
+                if form == Some(2)
+                    && detected.as_deref() == Some("OTHER")
+                    && let Some(category) = crate::loop_categories::cached_bass(&data)
+                {
+                    detected = Some(category.to_owned());
+                }
                 for (key, field) in [
                     ("bits", "file_bit_depth_R"),
                     ("peak", "peak_db_R"),

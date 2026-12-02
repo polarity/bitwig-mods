@@ -28,6 +28,21 @@ def run(*args, **kwargs):
     return subprocess.run(*args, check=True, **kwargs)
 
 
+def verify_public_model(source, name):
+    """Reject locally replaced weights when labeling a package afec-public."""
+    relative = f"Source/Crawler/XCrawler/Resources/Models/{name}"
+    committed = subprocess.check_output(["git", "-C", str(source), "show", f"{COMMIT}:{relative}"])
+    if committed.startswith(b"version https://git-lfs.github.com/spec"):
+        expected = next(line.removeprefix("oid sha256:") for line in committed.decode().splitlines()
+                        if line.startswith("oid sha256:"))
+    else:
+        expected = hashlib.sha256(committed).hexdigest()
+    actual = sha256(source / relative)
+    if actual != expected:
+        raise RuntimeError(f"Public AFEC model differs from pinned upstream contents: {relative}")
+    return expected
+
+
 def stage(destination, *, source=None, build=None, models=None):
     if os.name != "nt":
         raise RuntimeError("The packaged analyzer currently targets Windows x64")
@@ -82,7 +97,13 @@ def stage(destination, *, source=None, build=None, models=None):
         data = models / input_name
         if data.read_bytes().startswith(b"version https://git-lfs.github.com/spec"):
             raise RuntimeError(f"Unfetched Git LFS model: {data}")
+        if not explicit_models:
+            verify_public_model(source, input_name)
         shutil.copy2(data, model_dir / output_name)
+    if not explicit_models and {p.name for p in model_dir.glob("*.model")} != {
+        "OneShot-vs-Loops.model", "OneShot-Categories.model"
+    }:
+        raise RuntimeError("Unexpected model files in the public analyzer staging directory")
 
     # LightGBM's only non-system DLL dependency is the redistributable OpenMP runtime.
     runtimes = sorted((Path(install) / "VC/Redist/MSVC").glob("*/x64/Microsoft.VC*.OpenMP/vcomp140.dll"))
