@@ -42,7 +42,7 @@ final class NativeFx {
             throw new IllegalArgumentException("Select a longer cut grid; native beat rounding collapses a cut.");
         var clips=NativeSource.stamps(source,plan); var devices=NativeSource.devices(source.track());
         Object history=source.project().Wtv().Hqm().wGt(); var result=new CompletableFuture<NativeSweep.Owned>();
-        CompletableFuture.supplyAsync(() -> {
+        RecipeWorkers.supply(() -> {
             try {
                 Path path=Files.createDirectories(MOD.resource("renders")).resolve("random-"+UUID.randomUUID()+".schedule.json");
                 Files.writeString(path,schedule.json()); return path;

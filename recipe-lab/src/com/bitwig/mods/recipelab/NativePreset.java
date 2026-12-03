@@ -57,7 +57,7 @@ final class NativePreset {
         var clips = NativeSource.stamps(source,plan); var originals = NativeSource.devices(source.track());
         Object history = source.project().Wtv().Hqm().wGt();
         var result = new CompletableFuture<NativeSweep.Owned>();
-        CompletableFuture.supplyAsync(() -> {
+        RecipeWorkers.supply(() -> {
             try { return inspect(PresetFiles.stage(input,MOD.resource("renders"))); }
             catch (Exception failure) { throw new IllegalStateException("Preset preflight failed: " + failure.getMessage(),failure); }
         }).orTimeout(30,TimeUnit.SECONDS).whenComplete((checked,error) -> {

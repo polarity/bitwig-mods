@@ -217,6 +217,7 @@ final class NativeSweep {
         if (lane == null) throw new IllegalStateException("Bitwig did not create an automation lane.");
         BrN curve = lane.tWW().Fhl();
         double previous = -1;
+        var inserted = new ArrayList<oq1>(points.size());
         for (var point : points) {
             double beat = aoP.beI(point.beat());
             if (beat <= previous) throw new IllegalArgumentException("The selected range is too short for this sweep.");
@@ -226,8 +227,14 @@ final class NativeSweep {
             if (!(curve.bT_().beI(beat, value, point.hold() ? r1.beI : r1.Gef, 0) instanceof oq1 event))
                 throw new IllegalStateException("Bitwig refused an automation point.");
             curve.beI((gZu) event, curve.sCA(beat, false));
-            if (!curve.beI().contains(event)) throw new IllegalStateException("Automation insertion was not confirmed.");
+            inserted.add(event);
         }
+        // Confirm every insertion with one pass over the lane. A contains() check per point
+        // is quadratic for long rhythm patterns (up to 8192 points) on the document thread.
+        var present = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());
+        present.addAll(curve.beI());
+        for (var event : inserted)
+            if (!present.contains(event)) throw new IllegalStateException("Automation insertion was not confirmed.");
         return lane;
     }
 }

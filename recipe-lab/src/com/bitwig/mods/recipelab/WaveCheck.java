@@ -41,6 +41,7 @@ final class WaveCheck {
             file.seek(data); double peak = 0;
             byte[] buffer = new byte[65536];
             for (long left = size; left > 0;) {
+                RecipeWorkers.checkInterrupted();
                 int count = (int) Math.min(left, buffer.length); file.readFully(buffer, 0, count); left -= count;
                 var b = ByteBuffer.wrap(buffer, 0, count).order(ByteOrder.LITTLE_ENDIAN);
                 while (b.remaining() >= 4) {

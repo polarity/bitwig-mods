@@ -232,7 +232,7 @@ final class NativeReverse {
             catch (RuntimeException | LinkageError | AssertionError error) { result.completeExceptionally(error); throw error; }
         }
         <T> void worker(Supplier<T> task, Consumer<T> next) {
-            CompletableFuture.supplyAsync(task).orTimeout(30, TimeUnit.SECONDS).whenComplete((value, error) ->
+            RecipeWorkers.supply(task).orTimeout(30, TimeUnit.SECONDS).whenComplete((value, error) ->
                     dispatch(() -> RunRecovery.ifPending(result, () -> {
                         if (error != null) { result.completeExceptionally(error); return; }
                         verify(); next.accept(value);

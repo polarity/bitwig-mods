@@ -147,7 +147,7 @@ final class NativeRecut {
             catch (RuntimeException | LinkageError | AssertionError e) { result.completeExceptionally(e); }
         }
         <T> void worker(Supplier<T> task, Consumer<T> next) {
-            CompletableFuture.supplyAsync(task).orTimeout(30, TimeUnit.SECONDS).whenComplete((value, error) ->
+            RecipeWorkers.supply(task).orTimeout(30, TimeUnit.SECONDS).whenComplete((value, error) ->
                     dispatch(() -> RunRecovery.ifPending(result, () -> {
                         if (error != null) {
                             result.completeExceptionally(RunStatus.unwrap(error) instanceof java.util.concurrent.TimeoutException

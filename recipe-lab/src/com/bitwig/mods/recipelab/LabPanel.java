@@ -77,7 +77,7 @@ final class LabPanel extends doV {
         int index = selected;
         if (!implemented(index)) return;
         String filename = index == 0 ? "sweep.json" : index == 1 ? "reverse-reverb.json" : index == 2 ? "low-pass-rhythm.json" : index == 3 ? "drum-recut.json" : index == 4 ? "random-fx-cuts.json" : "apply-preset.json";
-        loading = CompletableFuture.supplyAsync(() -> {
+        loading = RecipeWorkers.supply(() -> {
             try {
                 var file = MOD.resource("recipes").resolve(filename);
                 if (!Files.isRegularFile(file) || Files.size(file) > 65536) return new Loaded(index, null, "Recipe is missing or exceeds 64 KiB: " + filename);
@@ -107,7 +107,12 @@ final class LabPanel extends doV {
         long now = System.nanoTime();
         if (now - refreshed < 120_000_000) return;
         refreshed = now;
+        // Poll the selection, but repaint only when something visible changed.
+        boolean changed = false;
+        NativeSelection.Source previousSource = source;
+        String previousContext = context;
         if (loading != null && loading.isDone()) {
+            changed = true;
             Loaded loaded = loading.join(); loading = null;
             if (loaded.index() == selected) {
                 recipe = loaded.recipe();
@@ -126,7 +131,7 @@ final class LabPanel extends doV {
             if (!signature.equals(selectionFailure)) MOD.log("Could not read the source selection", failure);
             selectionFailure = signature;
         }
-        OCx();
+        if (changed || !java.util.Objects.equals(previousSource, source) || !java.util.Objects.equals(previousContext, context)) OCx();
     }
 
     @Override public void beI(ijY g) {
@@ -233,7 +238,7 @@ final class LabPanel extends doV {
 
     private void choosePreset() {
         choosingPreset=true; message="Choose a native FX preset without media or plug-ins..."; OCx();
-        CompletableFuture.supplyAsync(() -> {
+        RecipeWorkers.dedicated("recipe-preset-chooser", () -> {
             try { return PresetPicker.choose(presetPath); }
             catch(Exception failure){ throw new java.util.concurrent.CompletionException(failure); }
         }).whenComplete((path,failure) -> drf.EO().asyncExec(() -> {

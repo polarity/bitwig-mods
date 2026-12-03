@@ -89,7 +89,7 @@ final class NativePrint {
         try {
             verifySource(p, owned, current);
             progress.accept("Preparing the native bounce...");
-            CompletableFuture.supplyAsync(() -> {
+            RecipeWorkers.supply(() -> {
                 try { return Files.createDirectories(MOD.resource("renders")).resolve(p.plan().recipe().id() + "-" + UUID.randomUUID() + ".wav"); }
                 catch (Exception failure) { throw new IllegalStateException("Could not create the render folder.", failure); }
             }).whenComplete((path, failure) -> p.source().project().waj().asyncExec(() -> {
@@ -175,7 +175,7 @@ final class NativePrint {
         private void verifyAndCommit() {
             Object history = prepared.source().project().Wtv().Hqm().wGt();
             progress.accept("Checking WAV format, duration and finite samples...");
-            CompletableFuture.supplyAsync(() -> {
+            RecipeWorkers.supply(() -> {
                 try { return WaveCheck.read(path, prepared.seconds()); }
                 catch (Exception failure) { throw new IllegalStateException("WAV check failed; render retained at " + path, failure); }
             }).whenComplete((checked, failure) -> prepared.source().project().waj().asyncExec(() -> {

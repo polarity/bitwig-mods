@@ -41,6 +41,7 @@ final class RecutAudio {
             header.putShort((short) 3).putShort((short) channels).putInt(rate).putInt(rate * channels * 4);
             header.putShort((short) (channels * 4)).putShort((short) 32).putInt(0x61746164).putInt(bytes); out.write(header.array());
             for (int slot = 0; slot < count; slot++) {
+                RecipeWorkers.checkInterrupted();
                 var slice = pattern.slices().get(slot % pattern.slices().size());
                 int begin = (int) Math.round(slot * perSlot), end = slot == count - 1 ? frames : (int) Math.round((slot + 1) * perSlot);
                 int length = end - begin;

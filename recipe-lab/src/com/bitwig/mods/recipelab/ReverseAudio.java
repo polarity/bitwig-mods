@@ -48,6 +48,7 @@ final class ReverseAudio {
         try (var file = new RandomAccessFile(input.toFile(), "r")) {
             file.seek(checked.dataOffset()); byte[] block = new byte[65536]; int index = 0;
             while (index < samples.length) {
+                RecipeWorkers.checkInterrupted();
                 int count = Math.min(samples.length - index, block.length / 4); file.readFully(block, 0, count * 4);
                 var b = ByteBuffer.wrap(block, 0, count * 4).order(ByteOrder.LITTLE_ENDIAN);
                 for (int n = 0; n < count; n++, index++) {
@@ -65,6 +66,7 @@ final class ReverseAudio {
         long last = sourceEnd;
         // Include partial final windows and scan beyond every quiet gap, channel by channel.
         for (int start = sourceEnd; start < frames; start += hop) {
+            if ((start - sourceEnd) / hop % 1024 == 0) RecipeWorkers.checkInterrupted();
             int end = Math.min(frames, start + window); boolean active = false;
             for (int c = 0; c < channels; c++) {
                 double sum = 0, peak = 0;
@@ -98,6 +100,7 @@ final class ReverseAudio {
             header.putShort((short) (channels * 4)).putShort((short) 32).putInt(0x61746164).putInt((int) bytes); out.write(header.array());
             // Reverse blocks, preserving the channel order in each sample frame.
             for (long start = 0; start < frames;) {
+                RecipeWorkers.checkInterrupted();
                 int count = (int) Math.min(8192, frames - start);
                 byte[] data = new byte[count * channels * 4];
                 in.seek(checked.dataOffset() + (frames - start - count) * channels * 4); in.readFully(data);
@@ -118,7 +121,10 @@ final class ReverseAudio {
     private static String hash(Path path) throws IOException {
         try {
             var digest = java.security.MessageDigest.getInstance("SHA-256");
-            try (var in = new java.security.DigestInputStream(Files.newInputStream(path), digest)) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
+            try (var in = Files.newInputStream(path)) {
+                byte[] buffer = new byte[65536];
+                for (int count; (count = in.read(buffer)) >= 0;) { RecipeWorkers.checkInterrupted(); digest.update(buffer, 0, count); }
+            }
             return java.util.HexFormat.of().formatHex(digest.digest());
         } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
