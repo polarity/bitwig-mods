@@ -121,12 +121,16 @@ final class Galaxy {
     static final Galaxy EMPTY = new Galaxy(List.of());
     private final Node root;
     private final List<Point> points;
+    private final Map<Path, Point> byFile;
     private final long analyzed;
     private final long examined;
     private final long pitchesExamined;
 
     Galaxy(List<Point> points) {
         this.points = List.copyOf(points);
+        var files = new java.util.HashMap<Path, Point>(Math.max(16, points.size() * 4 / 3 + 1));
+        for (Point point : this.points) files.putIfAbsent(point.file, point); // first match, as before
+        byFile = files;
         analyzed = points.stream().filter(point -> point.sound != null).count();
         examined = points.stream().filter(Point::formAnalyzed).count();
         pitchesExamined = points.stream().filter(point -> point.pitch != null).count();
@@ -141,8 +145,7 @@ final class Galaxy {
     long pitchesExamined() { return pitchesExamined; }
 
     Point find(Path file) {
-        for (Point point : points) if (point.file.equals(file)) return point;
-        return null;
+        return byFile.get(file);
     }
 
     static Galaxy analyzed(List<Point> points) {

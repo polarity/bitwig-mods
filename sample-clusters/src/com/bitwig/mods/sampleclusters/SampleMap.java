@@ -506,11 +506,12 @@ final class SampleMap extends dXM {
         var points = width == 0 || height == 0 || galaxy == null
                 ? List.<Galaxy.Point>of() : galaxy.visible(view, budget + budget / 2);
         var visible = new ArrayList<Marker>(budget);
-        if (reference != null) addMarker(visible, reference, width, height, separation);
+        var placed = new DotGrid(separation);
+        if (reference != null) addMarker(visible, placed, reference, width, height);
         var current = selected == null ? null : trailPositions.get(selected.file());
-        if (current != null) addMarker(visible, current, width, height, separation);
+        if (current != null) addMarker(visible, placed, current, width, height);
         for (var point : points) {
-            addMarker(visible, point, width, height, separation);
+            addMarker(visible, placed, point, width, height);
             if (visible.size() == budget) break;
         }
         dots = visible;
@@ -520,17 +521,39 @@ final class SampleMap extends dXM {
         OCx();
     }
 
-    private void addMarker(List<Marker> visible, Galaxy.Point point, long width, long height, long separation) {
+    private void addMarker(List<Marker> visible, DotGrid placed, Galaxy.Point point, long width, long height) {
         long x = padding() + Math.round((point.x() - view.x()) * width / view.span());
         long y = mapTop() + Math.round((point.y() - view.y()) * height / view.span());
-        if (insideMap(x, y) && !overlapsDot(x, y, separation, visible)) visible.add(new Marker(point, x, y));
+        if (insideMap(x, y) && !placed.overlaps(x, y)) {
+            var marker = new Marker(point, x, y);
+            visible.add(marker);
+            placed.add(marker);
+        }
     }
 
-    private static boolean overlapsDot(long x, long y, long separation, List<Marker> placed) {
-        for (var dot : placed) {
-            if (Math.abs(dot.x - x) < separation && Math.abs(dot.y - y) < separation) return true;
+    /** Spatial hash with one separation per cell: a conflicting dot is always in a neighbouring cell. */
+    private static final class DotGrid {
+        private final long cell;
+        private final HashMap<Long, List<Marker>> cells = new HashMap<>();
+
+        DotGrid(long separation) { cell = separation; }
+
+        boolean overlaps(long x, long y) {
+            long column = Math.floorDiv(x, cell), row = Math.floorDiv(y, cell);
+            for (long dx = -1; dx <= 1; dx++) for (long dy = -1; dy <= 1; dy++) {
+                var dots = cells.get(key(column + dx, row + dy));
+                if (dots == null) continue;
+                for (var dot : dots) if (Math.abs(dot.x - x) < cell && Math.abs(dot.y - y) < cell) return true;
+            }
+            return false;
         }
-        return false;
+
+        void add(Marker marker) {
+            cells.computeIfAbsent(key(Math.floorDiv(marker.x, cell), Math.floorDiv(marker.y, cell)),
+                    ignored -> new ArrayList<>(2)).add(marker);
+        }
+
+        private static long key(long column, long row) { return column << 32 ^ (row & 0xffffffffL); }
     }
 
     private void changeView(Galaxy.View next) {
@@ -1003,6 +1026,8 @@ final class SampleMap extends dXM {
         private int scroll, horizontal, overlayScroll, packScroll;
         private final Filters.Category[] categoryGroups={Filters.Category.DRUMS,Filters.Category.BASS,Filters.Category.TONAL,Filters.Category.TEXTURES};
         private final long[] categoryCounts=new long[4];
+        private int rowsRevision;
+        private boolean rowsStale = true;
         private List<SampleColumns.Column> draftColumns;
         private SamplePack.Recipe draftRecipe;
         private SampleAudio audio;
@@ -1053,9 +1078,16 @@ final class SampleMap extends dXM {
             searchWorker.scheduleWithFixedDelay(() -> drf.EO().asyncExec(() -> {
                 if (disposed) return;
                 boolean playing = panel.previewPlaying();
-                if (loop && wasPlaying && !playing && !paused && previewRequested) panel.playFrom(0);
+                if (wasPlaying && !playing && !paused && previewRequested) {
+                    // A preview that ended by itself is no longer requested; idle panels stop repainting.
+                    if (!loop || !panel.playFrom(0)) {
+                        previewRequested = false;
+                        updateSearchControls();
+                    }
+                    OCx();
+                }
                 wasPlaying = playing;
-                if (playing || previewRequested) OCx();
+                if (playing) OCx();
             }), 100, 50, TimeUnit.MILLISECONDS);
         }
         void gain(double normalized) {
@@ -1109,13 +1141,31 @@ final class SampleMap extends dXM {
         }
         void changed() { iL_(); OCx(); }
         void runAction(Runnable action){try{action.run();}catch(RuntimeException|LinkageError failure){message="Action failed: "+failure.getMessage();bml.api.Bml.mod("sample-clusters").log(message,failure);OCx();}}
+        /** Counts and (for a visible list) sorted rows are computed on the worker, then applied on the UI thread. */
         void refreshRows() {
+            if (disposed) return;
             if(index!=null)columns.roots=index.snapshot().folders();
-            rows = columns.sorted(galaxy.allPoints(), reference); scroll = Math.min(scroll, Math.max(0, rows.size() - 1));
-            java.util.Arrays.fill(categoryCounts,0);
-            for(var point:galaxy.allPoints())for(int i=0;i<categoryGroups.length;i++)if(categoryGroups[i].matches(point.kind()))categoryCounts[i]++;
+            boolean sortRows = page.equals("List");
+            rowsStale = !sortRows;
+            int revision = ++rowsRevision;
+            var source = galaxy; var anchor = reference; var sorter = columns.sorter();
+            searchWorker.execute(() -> {
+                var counts = new long[categoryGroups.length];
+                for(var point:source.allPoints())for(int i=0;i<categoryGroups.length;i++)if(categoryGroups[i].matches(point.kind()))counts[i]++;
+                var sorted = sortRows ? sorter.sort(source.allPoints(), anchor) : null;
+                drf.EO().asyncExec(() -> {
+                    if (disposed || revision != rowsRevision) return;
+                    System.arraycopy(counts, 0, categoryCounts, 0, counts.length);
+                    if (sorted != null) { rows = sorted; scroll = Math.min(scroll, Math.max(0, rows.size() - 1)); }
+                    OCx();
+                });
+            });
         }
-        void switchPage(String next) { page = next; panel.state().put("browser-page", next); overlay = null; changed(); }
+        void switchPage(String next) {
+            page = next; panel.state().put("browser-page", next); overlay = null;
+            if (next.equals("List") && rowsStale) refreshRows();
+            changed();
+        }
         void show(String name) {
             overlay = name; overlayScroll = 0; correctionBar.open=false; changed();
             if(name.equals("Columns"))drf.EO().asyncExec(()->{if("Columns".equals(overlay))focusColumns();});
@@ -1125,7 +1175,8 @@ final class SampleMap extends dXM {
             panel.focusSearch();
         }
         void loadAudio(Galaxy.Point point) {
-            paused = false; resumeBeat = 0;
+            // A new preview may not report playback yet; end detection waits until it does.
+            paused = false; resumeBeat = 0; wasPlaying = false;
             if (audio != null && audio.file().equals(point.file())) return;
             audio = null; int revision = ++audioRevision;
             if (audioTask != null) audioTask.cancel(true);
@@ -1153,7 +1204,7 @@ final class SampleMap extends dXM {
         void playPause() {
             if (selected == null) return;
             if (panel.previewPlaying()) { resumeBeat = Math.max(0, panel.playheadBeats()); panel.stopPreview(); paused = true; }
-            else { paused = false; if (panel.playFrom(resumeBeat)) previewRequested = true; else audition(selected); }
+            else { paused = false; wasPlaying = false; if (panel.playFrom(resumeBeat)) previewRequested = true; else audition(selected); }
             OCx();
         }
         void stop() { paused = false; resumeBeat = 0; wasPlaying = false; stopPreview(); }
@@ -1161,7 +1212,7 @@ final class SampleMap extends dXM {
             double duration = panel.previewDurationBeats();
             if (selected == null || !Double.isFinite(duration) || duration <= 0) return;
             resumeBeat = Math.clamp(fraction, 0, 1) * duration;
-            paused = false; previewRequested |= panel.playFrom(resumeBeat); OCx();
+            paused = false; wasPlaying = false; previewRequested |= panel.playFrom(resumeBeat); OCx();
         }
         void label(ijY g, iiG font, long x, long y, long width, String value, SZB tint) {
             if (y < 0 || y > cBV()) return;

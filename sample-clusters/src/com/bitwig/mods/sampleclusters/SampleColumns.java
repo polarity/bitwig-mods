@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.nio.file.Path;
 
 /** Persistent table configuration. Unknown measurements are never replaced with estimates. */
@@ -76,20 +77,44 @@ final class SampleColumns {
         save();
     }
     List<Galaxy.Point> sorted(List<Galaxy.Point> points, Galaxy.Point reference) {
-        var result = new ArrayList<>(points);
-        result.sort((a, b) -> {
-            Object left = value(sort, a, reference), right = value(sort, b, reference);
-            int order;
-            if (left == null || right == null) return left == right ? compareIdentity(a, b) : left == null ? 1 : -1;
-            if (left instanceof Number x && right instanceof Number y) order = Double.compare(x.doubleValue(), y.doubleValue());
-            else order = String.CASE_INSENSITIVE_ORDER.compare(left.toString(), right.toString());
-            if (descending) order = -order;
-            return order == 0 ? compareIdentity(a, b) : order;
-        });
-        return List.copyOf(result);
+        return sorter().sort(points, reference);
     }
-    private static int compareIdentity(Galaxy.Point a, Galaxy.Point b) { return a.file().toString().compareTo(b.file().toString()); }
+    /** Immutable copy of the sort settings, safe to use on a worker thread. */
+    Sorter sorter() { return new Sorter(sort, descending, Set.copyOf(favorites), List.copyOf(roots)); }
+    record Sorter(Column column, boolean descending, Set<String> favorites, List<Path> roots) {
+        private record Entry(Galaxy.Point point, Object key, double number, String identity) {}
+        List<Galaxy.Point> sort(List<Galaxy.Point> points, Galaxy.Point reference) {
+            // Each key is computed once per point rather than twice per comparison.
+            var entries = new ArrayList<Entry>(points.size());
+            for (var point : points) {
+                Object key = value(column, point, reference, favorites, roots);
+                double number = key instanceof Number n ? n.doubleValue() : Double.NaN;
+                entries.add(new Entry(point, key instanceof Number ? null : key == null ? null : key.toString(),
+                        number, point.file().toString()));
+            }
+            entries.sort((a, b) -> {
+                boolean leftMissing = a.key == null && Double.isNaN(a.number);
+                boolean rightMissing = b.key == null && Double.isNaN(b.number);
+                if (leftMissing || rightMissing) return leftMissing == rightMissing
+                        ? a.identity.compareTo(b.identity) : leftMissing ? 1 : -1;
+                int order = a.key == null && b.key == null ? Double.compare(a.number, b.number)
+                        : String.CASE_INSENSITIVE_ORDER.compare(text(a), text(b));
+                if (descending) order = -order;
+                return order == 0 ? a.identity.compareTo(b.identity) : order;
+            });
+            var result = new ArrayList<Galaxy.Point>(entries.size());
+            for (var entry : entries) result.add(entry.point);
+            return List.copyOf(result);
+        }
+        private static String text(Entry entry) {
+            return entry.key != null ? (String) entry.key : Double.toString(entry.number);
+        }
+    }
     Object value(Column column, Galaxy.Point point, Galaxy.Point reference) {
+        return value(column, point, reference, favorites, roots);
+    }
+    private static Object value(Column column, Galaxy.Point point, Galaxy.Point reference,
+                                Set<String> favorites, List<Path> roots) {
         return switch (column) {
             case FAVORITE -> favorites.contains(point.file().toString()) ? 1 : 0;
             case NAME -> point.name();
