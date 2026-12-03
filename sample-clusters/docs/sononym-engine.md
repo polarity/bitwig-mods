@@ -323,8 +323,8 @@ with adjacent `Models` and the MSVC OpenMP runtime. There is no discovery of
 `SAMPLE_CLUSTERS_ANALYZER` can explicitly select our standalone build, or `none`
 for tests. See [runtime setup](../native/README.md#runtime).
 
-The existing acoustic scan is followed by classification in batches of 64, two
-workers, outside Bitwig's UI/audio threads. The source-built analyzer writes a
+The existing acoustic scan is followed by classification in batches sized to the
+worker count (see below), outside Bitwig's UI/audio threads. The source-built analyzer writes a
 scratch SQLite descriptor database. The indexer retains every high-level descriptor
 as JSON in the separate `audio_analysis` table, validates the path set and file
 revisions, and stores the primary type/category/note plus map vector. Decoder
@@ -332,16 +332,23 @@ errors remain explicit. An unexpected or duplicate result, invalid schema,
 changed input or omission after a successful process exit rejects the current
 result transaction. Previously committed batches remain intact.
 
-Dev.43 supervises analyzer processes with a 60-second batch deadline. On timeout
+The analyzer runs with `--jobs` set to half the logical processors, clamped to
+2–8, and batches of 16 files per worker, clamped to 64–256. Each run's deadline is
+30 s plus 1.5 s per file and 0.25 s per second of audio, divided by the workers in
+use and capped at 15 minutes. Audio length comes from the acoustic scan; files it
+could not decode are estimated from their size at 128 kbit/s. On timeout
 or process failure, it kills and reaps the child, reads committed scratch results,
 validates and saves them, then retries missing files individually with a
-15-second deadline. Each retry commits and reports progress independently. Files
+deadline of 15 s plus the same per-file and per-second allowance. A cached failure
+from the earlier fixed 15-second retry deadline is not final and is analyzed once
+more. Each retry commits and reports progress independently. Files
 that still fail receive a cached failed-status payload with no fabricated category,
 type, note or native features. The snapshot reports a native-analysis issue count;
 the browser appends it to the status. Stderr is captured outside a pipe to avoid
 deadlock, and a process guard terminates the child on ordinary early returns.
 
-The transient pass uses the same 60-second supervisor, retains completed excerpt
+The transient pass uses the same supervisor, worker count and length-based
+deadline, retains completed excerpt
 evidence, and caches an explicit reason for original files with missing excerpts.
 Those files cannot receive Drums from incomplete evidence. Decoder/timeout failures
 are cached at the current file/model and transient revision; an unchanged ordinary

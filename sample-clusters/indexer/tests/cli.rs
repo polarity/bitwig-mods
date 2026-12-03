@@ -341,6 +341,49 @@ fn persists_independent_sample_feedback_and_can_restore_auto() {
     );
 }
 
+#[test]
+fn feedback_without_listing_saves_and_prints_only_the_acknowledgement() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Samples");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("Kick.wav"), KICK).unwrap();
+    let db = dir.path().join("index.sqlite");
+    let initial = output(&db, "configure", "map", &[&root]);
+    let path = initial
+        .lines()
+        .find(|line| line.starts_with("POINT\t"))
+        .unwrap()
+        .split('\t')
+        .nth(1)
+        .unwrap()
+        .to_string();
+    let quiet = run_with_input(
+        &db,
+        "feedback",
+        "none",
+        [
+            path,
+            "SNARE".into(),
+            "ONE_SHOT".into(),
+            "4".into(),
+            "MAJOR".into(),
+        ],
+    );
+    assert!(
+        quiet.status.success(),
+        "{}",
+        String::from_utf8_lossy(&quiet.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&quiet.stdout), "FEEDBACK\n");
+    let saved = output(&db, "snapshot", "map", &[]);
+    assert!(
+        saved
+            .lines()
+            .any(|line| point_fields(line).ends_with("\tSNARE\tONE_SHOT\t4\tMAJOR\t\t")),
+        "{saved}"
+    );
+}
+
 fn point_fields(line: &str) -> String {
     line.split('\t').take(13).collect::<Vec<_>>().join("\t")
 }

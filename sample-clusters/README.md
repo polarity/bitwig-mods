@@ -1,6 +1,6 @@
 # Sample Clusters
 
-Tester build dev.46 for Bitwig Studio 6.1.7 on Windows x64. Includes the
+Tester build dev.47 for Bitwig Studio 6.1.7 on Windows x64. Includes the
 pause/resume implementation first prepared as unbuilt dev.44. Requires Patchbay
 0.36.0-dev.17 with **Framework: Browser** 0.4.0-dev.1 and **Framework: Settings**.
 
@@ -118,14 +118,22 @@ AppleDouble metadata sidecars inside selected folders.
 The bundled analyzer also reads MP3, OGG, M4A and WMA through its own or
 Windows system codecs. It can recover audio the built-in decoder cannot read.
 
-Dev.43 limits an analyzer batch to 60 seconds. If it times out or crashes,
-completed results are saved and unfinished files are retried individually with
-a 15-second limit. A file that still fails keeps its identity and any usable
-acoustic data, but receives no invented native prediction. The status reports
-how many files have unavailable native analysis, and details are retained in
-the cache and mod log. These failures are cached for the same file/model revision
-instead of stalling every rescan. The transient pass also has a 60-second batch
-limit and retains incomplete-analysis reasons.
+The analyzer uses half of the computer's logical processors (2 to 8 workers),
+leaving headroom for Bitwig's audio engine. A batch holds about 16 files per
+worker (64 to 256). Its time limit grows with the number of files and their
+total audio length, up to 15 minutes, so long loops and stems are no longer cut
+off by a fixed limit. If a batch times out or crashes, completed results are saved
+and unfinished files are retried individually with a limit based on their own
+length. A file that still fails keeps its identity and any usable acoustic data,
+but receives no invented native prediction. The status reports how many files
+have unavailable native analysis, and details are retained in the cache and mod
+log. These failures are cached for the same file/model revision instead of
+stalling every rescan. Files that failed under the earlier fixed 15-second limit
+are analyzed once more. The transient pass uses the same worker count and
+length-based limit and retains incomplete-analysis reasons.
+
+**Correct sample…** saves the correction and applies it to the loaded map. It no
+longer re-reads the whole index.
 
 Completed batches survive closing Bitwig. An interrupted unfinished batch may
 need repeating; the remainder resumes on the next opening. Dev.43 retains the

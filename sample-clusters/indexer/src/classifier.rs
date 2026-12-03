@@ -147,13 +147,26 @@ fn engine_for(executable: PathBuf) -> Result<Engine> {
     Ok(Engine { executable, key })
 }
 
+/// SQL condition on `audio_analysis a`: the cached result is final. `?2` is `legacy_timeout()`.
+/// Successful rows are decided by `category` alone, so their large payloads are not searched.
+const FINAL: &str = "(a.category IS NOT NULL OR instr(a.payload, ?2) = 0)";
+
+fn legacy_timeout() -> String {
+    format!(
+        "\"status\":\"{}\"",
+        crate::analyzer_process::LEGACY_TIMEOUT_STATUS
+    )
+}
+
 pub fn pending(connection: &Connection, engine: &Engine) -> rusqlite::Result<usize> {
-    let mut query = connection.prepare(
+    let mut query = connection.prepare(&format!(
         "SELECT f.path FROM files f WHERE NOT EXISTS
         (SELECT 1 FROM audio_analysis a WHERE a.path=f.path AND a.size=f.size
-          AND a.modified_ns=f.modified_ns AND a.engine_key=?1)",
-    )?;
-    let rows = query.query_map([&engine.key], |r| r.get::<_, String>(0))?;
+          AND a.modified_ns=f.modified_ns AND a.engine_key=?1 AND {FINAL})"
+    ))?;
+    let rows = query.query_map(params![engine.key, legacy_timeout()], |r| {
+        r.get::<_, String>(0)
+    })?;
     let mut count = 0;
     for path in rows {
         let path = path?;
@@ -402,6 +415,7 @@ fn run_job(
     batch: &[Candidate],
     folder: &Path,
     name: &str,
+    jobs: usize,
     limit: std::time::Duration,
 ) -> Result<(crate::analyzer_process::Outcome, Vec<Value>)> {
     let paths = folder.join("paths.txt");
@@ -416,7 +430,7 @@ fn run_job(
     drop(file);
     let mut command = Command::new(&engine.executable);
     command
-        .args(["--level", "high", "--jobs", "2", "--out"])
+        .args(["--level", "high", "--jobs", &jobs.to_string(), "--out"])
         .arg(&results)
         .arg("--paths-file")
         .arg(&paths);
@@ -446,30 +460,40 @@ pub fn analyze(connection: &mut Connection, out: &mut impl Write) -> Result<()> 
     writeln!(out, "PROGRESS\tRESTORE")?;
     out.flush()?;
     let mut candidates = Vec::new();
+    // Audio length per candidate, for its analyzer deadline.
+    let mut durations = Vec::new();
     let mut cached = 0;
     {
-        let mut query = connection.prepare(
+        let mut query = connection.prepare(&format!(
             "SELECT f.path,f.size,f.modified_ns,EXISTS (SELECT 1 FROM audio_analysis a
-                WHERE a.path=f.path AND a.size=f.size AND a.modified_ns=f.modified_ns AND a.engine_key=?1)
-             FROM files f ORDER BY f.path",
-        )?;
-        for row in query.query_map([&engine.key], |r| {
+                WHERE a.path=f.path AND a.size=f.size AND a.modified_ns=f.modified_ns AND a.engine_key=?1
+                AND {FINAL}),
+                CAST(f.frames AS REAL)/nullif(f.sample_rate,0)
+             FROM files f ORDER BY f.path"
+        ))?;
+        for row in query.query_map(params![engine.key, legacy_timeout()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, i64>(2)?,
                 r.get::<_, bool>(3)?,
+                r.get::<_, Option<f64>>(4)?,
             ))
         })? {
-            let (path, size, modified, valid) = row?;
+            let (path, size, modified, valid, seconds) = row?;
             crate::analysis_control::checkpoint()?;
             if valid {
                 cached += 1;
             } else if eligible(&path) && Path::new(&path).is_file() {
+                // Without a decoded length (e.g. compressed formats), assume ~128 kbit/s: a long estimate.
+                durations.push(seconds.unwrap_or(size as f64 / 16_000.));
                 candidates.push((path, size, modified));
             }
         }
     }
+    let jobs = crate::analyzer_process::jobs();
+    // About 16 files per worker keeps process start-up small without risking large repeats.
+    let batch_size = (jobs * 16).clamp(BATCH, 4 * BATCH);
     let mut done = 0;
     if candidates.is_empty() {
         writeln!(out, "PROGRESS\tCACHED\tAUDIO\t{cached}")?;
@@ -477,16 +501,19 @@ pub fn analyze(connection: &mut Connection, out: &mut impl Write) -> Result<()> 
         return Ok(());
     }
     progress(out, done, candidates.len(), cached)?;
-    for batch in candidates.chunks(BATCH) {
+    for (batch, seconds) in candidates
+        .chunks(batch_size)
+        .zip(durations.chunks(batch_size))
+    {
         crate::analysis_control::checkpoint()?;
         let scratch = tempfile::tempdir()?;
-        let (outcome, data) = run_job(
-            &engine,
-            batch,
-            scratch.path(),
-            "batch",
+        let deadline = crate::analyzer_process::limit(
             crate::analyzer_process::BATCH_LIMIT,
-        )?;
+            batch.len(),
+            seconds.iter().sum(),
+            jobs,
+        );
+        let (outcome, data) = run_job(&engine, batch, scratch.path(), "batch", jobs, deadline)?;
         let returned: BTreeSet<_> = data
             .iter()
             .filter_map(|d| d["filename"].as_str().map(path_key))
@@ -505,9 +532,9 @@ pub fn analyze(connection: &mut Connection, out: &mut impl Write) -> Result<()> 
             eprintln!(
                 "Analyzer batch {}: {}; retrying unfinished files individually",
                 if outcome.timed_out() {
-                    "exceeded 60 seconds"
+                    format!("exceeded {} seconds", deadline.as_secs())
                 } else {
-                    "failed"
+                    "failed".into()
                 },
                 outcome.diagnostics
             );
@@ -519,12 +546,19 @@ pub fn analyze(connection: &mut Connection, out: &mut impl Write) -> Result<()> 
         {
             crate::analysis_control::checkpoint()?;
             let single = std::slice::from_ref(candidate);
+            let file_deadline = crate::analyzer_process::limit(
+                crate::analyzer_process::FILE_LIMIT,
+                1,
+                seconds[i],
+                1,
+            );
             let (attempt, mut data) = run_job(
                 &engine,
                 single,
                 scratch.path(),
                 &format!("retry-{i}"),
-                crate::analyzer_process::FILE_LIMIT,
+                1,
+                file_deadline,
             )?;
             if attempt.success() && data.is_empty() {
                 return Err("Standalone analyzer omitted a retried file".into());
@@ -534,11 +568,11 @@ pub fn analyze(connection: &mut Connection, out: &mut impl Write) -> Result<()> 
                     return Err(reason.into());
                 }
                 let reason = if attempt.timed_out() {
-                    "error: analysis exceeded 15 seconds"
+                    crate::analyzer_process::TIMEOUT_STATUS
                 } else {
                     "error: analyzer process failed"
                 };
-                eprintln!("{reason}: {}", candidate.0);
+                eprintln!("{reason} ({} s): {}", file_deadline.as_secs(), candidate.0);
                 data.push(serde_json::json!({"filename":candidate.0,"status":reason}));
             }
             done += store_results(connection, &engine, single, data)?;
@@ -602,7 +636,11 @@ mod tests {
             1
         );
         assert_eq!(pending(&db, &engine).unwrap(), 1);
-        let failed = serde_json::json!({"filename":batch[1].0,"status":"error: analysis exceeded 15 seconds"});
+        // A dev.43–dev.46 timeout had a fixed 15-second limit and is retried once.
+        let legacy = serde_json::json!({"filename":batch[1].0,"status":crate::analyzer_process::LEGACY_TIMEOUT_STATUS});
+        store_results(&mut db, &engine, &batch, vec![legacy]).unwrap();
+        assert_eq!(pending(&db, &engine).unwrap(), 1);
+        let failed = serde_json::json!({"filename":batch[1].0,"status":crate::analyzer_process::TIMEOUT_STATUS});
         store_results(&mut db, &engine, &batch, vec![failed]).unwrap();
         assert_eq!(pending(&db, &engine).unwrap(), 0);
         assert_eq!(

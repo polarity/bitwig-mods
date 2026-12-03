@@ -18,14 +18,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let database = PathBuf::from(args.next().ok_or("Missing database path")?);
     let command = args.next().ok_or("Missing index command")?;
+    // "none" skips the index listing; the caller already holds the map and applies its own change.
+    let mut listing = true;
     let page = match args.next() {
         Some(output) if output == "map" => None,
+        Some(output) if output == "none" => {
+            listing = false;
+            None
+        }
         Some(output) => Some(output.to_string_lossy().parse::<i64>()?),
         None => Some(0),
     };
     if page.is_some_and(|page| page < 0) || args.next().is_some() {
         return Err(
-            "Usage: sample-clusters-indexer <db> <snapshot|scan|configure|analyze|resume|feedback> [page|map]"
+            "Usage: sample-clusters-indexer <db> <snapshot|scan|configure|analyze|resume|feedback> [page|map|none]"
                 .into(),
         );
     }
@@ -110,8 +116,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         result?;
     }
-    analysis_control::write_state(&connection, &database, out)?;
-    index::snapshot(&mut connection, page, out)?;
+    if listing {
+        analysis_control::write_state(&connection, &database, out)?;
+        index::snapshot(&mut connection, page, out)?;
+    }
     out.flush()?;
     Ok(())
 }

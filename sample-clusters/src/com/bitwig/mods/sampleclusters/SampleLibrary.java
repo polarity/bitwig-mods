@@ -23,8 +23,18 @@ import java.util.function.Consumer;
 
 final class SampleLibrary {
     record Snapshot(List<Path> folders, Galaxy galaxy, long count, long invalid, long unavailable,
-                    Map<Path, SampleFeedback> feedback, boolean needsNativeAnalysis, String analysisState, String analysisPhase) {
-        static final Snapshot EMPTY = new Snapshot(List.of(), Galaxy.EMPTY, 0, 0, 0, Map.of(), false, "idle", "idle");
+                    Map<Path, SampleFeedback> feedback, boolean needsNativeAnalysis, String analysisState, String analysisPhase,
+                    List<Galaxy.Point> points) {
+        static final Snapshot EMPTY = new Snapshot(List.of(), Galaxy.EMPTY, 0, 0, 0, Map.of(), false, "idle", "idle", List.of());
+
+        /** The indexed points before corrections, so one correction can be re-applied without reloading the index. */
+        Snapshot withFeedback(Path file, SampleFeedback correction) {
+            var training = new HashMap<>(feedback);
+            if (correction.equals(SampleFeedback.AUTO)) training.remove(file);
+            else training.put(file, correction);
+            return new Snapshot(folders, Galaxy.analyzed(points, training), count, invalid, unavailable,
+                    Map.copyOf(training), needsNativeAnalysis, analysisState, analysisPhase, points);
+        }
 
         boolean paused() { return analysisState.equals("paused"); }
         boolean resumable() { return paused() || analysisState.equals("interrupted"); }
@@ -133,8 +143,15 @@ final class SampleLibrary {
     }
 
     void correctSample(Path file, SampleFeedback feedback) {
-        request("Updating sample feedback…", () -> index("feedback", feedback.encode(encodePath(file))),
-                "Could not save sample feedback");
+        var current = state.snapshot();
+        request("Updating sample feedback…", () -> {
+            // Save only; the correction is applied to the loaded map instead of re-reading the whole index.
+            var builder = new ProcessBuilder(indexer.toString(), database.toString(), "feedback", "none");
+            if (!exchange(builder, feedback.encode(encodePath(file)), null).equals(List.of("FEEDBACK"))) {
+                throw new IOException("Invalid sample feedback response");
+            }
+            return new Result(current.withFeedback(file, feedback), "Sample feedback saved");
+        }, "Could not save sample feedback");
     }
 
     void editFolders() {
@@ -267,7 +284,8 @@ final class SampleLibrary {
         long count = Long.parseLong(index[1]);
         if (count != points.size()) throw new IOException("Incomplete sample map response");
         return new Result(new Snapshot(List.copyOf(folders), Galaxy.analyzed(points, training),
-                count, Long.parseLong(index[2]), Long.parseLong(index[3]), Map.copyOf(training), needsNativeAnalysis, analysisState, analysisPhase), status);
+                count, Long.parseLong(index[2]), Long.parseLong(index[3]), Map.copyOf(training), needsNativeAnalysis, analysisState, analysisPhase,
+                List.copyOf(points)), status);
     }
 
     private List<String> dialog(List<Path> folders) throws Exception {

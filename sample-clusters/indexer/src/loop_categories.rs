@@ -434,14 +434,20 @@ pub fn analyze(db: &mut Connection, out: &mut impl Write) -> Result<()> {
         drop(paths);
         let mut stopped = None;
         if !requested.is_empty() {
+            let jobs = crate::analyzer_process::jobs();
+            let deadline = crate::analyzer_process::limit(
+                crate::analyzer_process::BATCH_LIMIT,
+                requested.len(),
+                requested.values().map(|excerpt| excerpt.2).sum(),
+                jobs,
+            );
             let mut command = Command::new(&engine.executable);
             command
-                .args(["--level", "high", "--jobs", "2", "--out"])
+                .args(["--level", "high", "--jobs", &jobs.to_string(), "--out"])
                 .arg(&output)
                 .arg("--paths-file")
                 .arg(&input);
-            let result =
-                crate::analyzer_process::run(&mut command, crate::analyzer_process::BATCH_LIMIT)?;
+            let result = crate::analyzer_process::run(&mut command, deadline)?;
             stopped = result.stopped;
             let descriptors = if output.exists() {
                 match classifier::read_descriptors(&output) {
@@ -495,7 +501,7 @@ pub fn analyze(db: &mut Connection, out: &mut impl Write) -> Result<()> {
                 }
                 if stopped.is_none() {
                     let reason = if result.timed_out() {
-                        "Transient analysis exceeded 60 seconds"
+                        "Transient analysis exceeded its time limit"
                     } else {
                         "Transient analyzer process failed"
                     };

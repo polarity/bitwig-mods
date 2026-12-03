@@ -6,8 +6,33 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const BATCH_LIMIT: Duration = Duration::from_secs(60);
+/// Fixed start-up allowance of an analyzer run; `limit` adds time for the audio it analyzes.
+pub const BATCH_LIMIT: Duration = Duration::from_secs(30);
+/// Start-up allowance when a single file is retried after its batch failed.
 pub const FILE_LIMIT: Duration = Duration::from_secs(15);
+/// No run may stall a scan for longer than this, however long its audio is.
+const MAX_LIMIT: Duration = Duration::from_secs(15 * 60);
+// Deliberately generous estimates: a deadline only exists to stop a hung analyzer.
+const SECONDS_PER_FILE: f64 = 1.5;
+const SECONDS_PER_AUDIO_SECOND: f64 = 0.25;
+/// Cached result of a file that exceeded its time limit. It is not retried for the same revision.
+pub const TIMEOUT_STATUS: &str = "error: analysis exceeded its time limit";
+/// Dev.43–dev.46 gave every file 15 seconds. Those failures are retried once with a length-based limit.
+pub const LEGACY_TIMEOUT_STATUS: &str = "error: analysis exceeded 15 seconds";
+
+/// Analyzer worker count: half the logical processors, leaving headroom for Bitwig's audio engine.
+pub fn jobs() -> usize {
+    std::thread::available_parallelism()
+        .map_or(2, |count| count.get() / 2)
+        .clamp(2, 8)
+}
+
+/// Deadline for one analyzer run over `files` inputs holding `audio_seconds` of audio in total.
+pub fn limit(base: Duration, files: usize, audio_seconds: f64, jobs: usize) -> Duration {
+    let work = files as f64 * SECONDS_PER_FILE + audio_seconds.max(0.) * SECONDS_PER_AUDIO_SECOND;
+    let workers = jobs.min(files).max(1) as f64;
+    (base + Duration::from_secs_f64(work / workers)).min(MAX_LIMIT)
+}
 
 pub struct Outcome {
     pub status: Option<ExitStatus>,
@@ -77,6 +102,18 @@ pub fn run(command: &mut Command, limit: Duration) -> std::io::Result<Outcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deadlines_grow_with_audio_and_shrink_with_workers() {
+        let short = limit(BATCH_LIMIT, 64, 64., 4);
+        let long = limit(BATCH_LIMIT, 64, 64. * 300., 4);
+        assert!(short >= BATCH_LIMIT && long > short);
+        assert!(limit(BATCH_LIMIT, 64, 640., 8) < limit(BATCH_LIMIT, 64, 640., 2));
+        // One file cannot use more than one worker.
+        assert_eq!(limit(FILE_LIMIT, 1, 60., 8), limit(FILE_LIMIT, 1, 60., 1));
+        assert_eq!(limit(BATCH_LIMIT, 1, 1e9, 1), MAX_LIMIT);
+        assert!((2..=8).contains(&jobs()));
+    }
 
     #[test]
     #[cfg(windows)]
