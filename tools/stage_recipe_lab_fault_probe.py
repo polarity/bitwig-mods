@@ -1,6 +1,7 @@
 """Stage a separate Recipe Lab host-test workspace; never add fault switches to a production ZIP."""
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 
@@ -44,6 +45,25 @@ def stage(destination):
             'owner.Gef((com.bitwig.flt.document.core.master.sJU) work); FaultInjection.reversePlacement();')
     replace("NativeReverse.java", 'device.getEnabled().setValue(false);',
             '{ device.getEnabled().setValue(false); FaultInjection.reverseCleanup(); }')
+    replace("NativePreset.java", 'try { return inspect(PresetFiles.stage(input,MOD.resource("renders"))); }',
+            'try { FaultInjection.presetWorker(); return inspect(PresetFiles.stage(input,MOD.resource("renders"))); }')
+    replace("NativePreset.java", '@Override public void taskCompleted() { dispatch(() -> RunRecovery.ifPending(result,() -> {',
+            '@Override public void taskCompleted() { FaultInjection.callback("preset-load", () -> dispatch(() -> RunRecovery.ifPending(result,() -> {')
+    replace("NativePreset.java", '                    })); }', '                    }))); }')
+    replace("NativeRecut.java", 'var root = Files.createDirectories(MOD.resource("renders"));',
+            'FaultInjection.recutWorker("path"); var root = Files.createDirectories(MOD.resource("renders"));')
+    replace("NativeRecut.java", 'return RecutAudio.render(input, output, p.plan(), bpm);',
+            'FaultInjection.recutWorker("audio"); var checked = RecutAudio.render(input, output, p.plan(), bpm); FaultInjection.recutWorkerDone(); return checked;')
+    replace("NativeRecut.java", 'job.Gef(settings);',
+            'job.Gef(settings); FaultInjection.recutCancel(job::iMb);')
+    replace("NativeRecut.java", 'super.beI(success, detail);',
+            'super.beI(success, detail); MOD.log("QA recut native completion cancelled=" + cancelled + " success=" + success);')
+    replace("NativeRecut.java", 'NativeReverse.addAudio(api, target, output,',
+            'FaultInjection.recutPlacement("before-audio"); NativeReverse.addAudio(api, target, output,')
+    replace("NativeRecut.java", 'clip.setIsMuted(true);',
+            '{ clip.setIsMuted(true); FaultInjection.recutPlacement("muted"); }')
+    replace("NativeReverse.java", 'track.clipTimeline().addEvent(clip);',
+            'track.clipTimeline().addEvent(clip); if (name.startsWith("Drum Recut / ")) FaultInjection.recutPlacement("audio");')
     (source / "FaultInjection.java").write_text('''package com.bitwig.mods.recipelab;
 import bml.api.Bml;
 import java.nio.file.Files;
@@ -115,11 +135,39 @@ final class FaultInjection {
         MOD.log("QA reverse throwing after recovery disabled owned Reverb");
         throw new AssertionError("QA reverse recovery cleanup failure");
     }
+    static void presetWorker() {
+        if (!mode().equals("preset-preflight")) return;
+        MOD.log("QA withholding preset preflight worker for 32 seconds");
+        try { Thread.sleep(32000); }
+        catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IllegalStateException(error); }
+        MOD.log("QA delivering late preset preflight worker");
+    }
+    static void recutWorker(String stage) {
+        if (!mode().equals("recut-worker-" + stage)) return;
+        MOD.log("QA recut withholding " + stage + " worker for 32 seconds");
+        try { Thread.sleep(32000); }
+        catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IllegalStateException(error); }
+        MOD.log("QA recut delivering late " + stage + " worker");
+    }
+    static void recutWorkerDone() { MOD.log("QA recut audio worker completed"); }
+    static void recutCancel(Runnable cancel) {
+        if (!mode().equals("recut-cancel")) return;
+        MOD.log("QA recut invoking the native progress Cancel handler after render start");
+        cancel.run();
+    }
+    static void recutPlacement(String checkpoint) {
+        if (!mode().equals("recut-place-" + checkpoint)) return;
+        MOD.log("QA recut throwing at placement checkpoint " + checkpoint);
+        throw new IllegalStateException("QA recut partial placement failure at " + checkpoint + "; WAV retained.");
+    }
 }
 ''', encoding="utf-8", newline="\n")
     path = destination / "recipe-lab/mod.json"
-    text = path.read_text(encoding="utf-8").replace('"version": "0.1.0-dev.18"', '"version": "0.1.0-dev.18-qa.1"')
-    path.write_text(text, encoding="utf-8", newline="\n")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    version = manifest["mod"]["version"]
+    assert "-qa." not in version, "Stage QA only from a normal development manifest"
+    manifest["mod"]["version"] = version + "-qa.1"
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(destination)
 
 

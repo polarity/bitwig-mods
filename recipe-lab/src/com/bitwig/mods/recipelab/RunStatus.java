@@ -13,10 +13,18 @@ final class RunStatus {
     }
 
     static String failure(Throwable failure) {
+        return failure(failure, false);
+    }
+
+    static String failure(Throwable failure, boolean recut) {
+        return failure(failure, recut, false);
+    }
+
+    static String failure(Throwable failure, boolean recut, boolean fx) {
         var cause = unwrap(failure);
         if (cause instanceof CancellationException)
             return !RunRecovery.cleanupFailed(cause)
-                    ? "Cancelled / originals kept; Filter+ disabled."
+                    ? recut ? "Cancelled / originals kept; WAVs retained." : fx ? "Cancelled / originals kept; Recipe FX disabled." : "Cancelled / originals kept; Filter+ disabled."
                     : "Cancelled / cleanup failed; inspect Undo.";
         String message = cause.getMessage();
         if (message != null) message = message.replaceAll("\\p{Cntrl}", " ").replaceAll("\\s+", " ").strip();

@@ -54,6 +54,9 @@ final class LabPanel extends doV {
     private boolean showReport;
     private String patternId;
     private boolean running;
+    private java.nio.file.Path presetPath;
+    private boolean choosingPreset;
+    private boolean wheelSeen;
     private double scroll;
     private String selectionFailure;
 
@@ -70,15 +73,16 @@ final class LabPanel extends doV {
     private void reload() {
         if (loading != null) return;
         recipe = null;
+        executor.lastReport = null;
         int index = selected;
         if (!implemented(index)) return;
-        String filename = index == 0 ? "sweep.json" : index == 1 ? "reverse-reverb.json" : "low-pass-rhythm.json";
+        String filename = index == 0 ? "sweep.json" : index == 1 ? "reverse-reverb.json" : index == 2 ? "low-pass-rhythm.json" : index == 3 ? "drum-recut.json" : index == 4 ? "random-fx-cuts.json" : "apply-preset.json";
         loading = CompletableFuture.supplyAsync(() -> {
             try {
                 var file = MOD.resource("recipes").resolve(filename);
                 if (!Files.isRegularFile(file) || Files.size(file) > 65536) return new Loaded(index, null, "Recipe is missing or exceeds 64 KiB: " + filename);
                 Recipe value = Recipe.parse(Files.readString(file, StandardCharsets.UTF_8));
-                if (!value.id().equals(index == 0 ? "polarity.sweep" : index == 1 ? "polarity.reverse-reverb" : "polarity.rhythm"))
+                if (!value.id().equals(index == 0 ? "polarity.sweep" : index == 1 ? "polarity.reverse-reverb" : index == 2 ? "polarity.rhythm" : index == 3 ? "polarity.recut" : index == 4 ? "polarity.random" : "polarity.preset"))
                     throw new IllegalArgumentException("Recipe identity does not match its library entry.");
                 return new Loaded(index, value, null);
             } catch (Exception failure) { return new Loaded(index, null, "Invalid recipe: " + failure.getMessage()); }
@@ -107,10 +111,11 @@ final class LabPanel extends doV {
             Loaded loaded = loading.join(); loading = null;
             if (loaded.index() == selected) {
                 recipe = loaded.recipe();
+                if(recipe != null && recipe.preset() != null && !recipe.preset().equals("$parameters.preset")) presetPath=PresetFiles.path(recipe.preset());
                 if (recipe != null && !recipe.outputs().contains(mode)) mode = recipe.outputs().getFirst();
                 if (recipe != null && recipe.patterns().stream().noneMatch(p -> p.id().equals(patternId)))
                     patternId = recipe.patterns().isEmpty() ? null : recipe.patterns().getFirst().id();
-                message = loaded.error() == null ? recipe.name() + (recipe.tail() != null ? " / New Track / original kept" : " / Live, In Place and New Track available") : loaded.error();
+                message = loaded.error() == null ? recipe.name() + (recipe.recut() != null ? " / In Place and New Track available" : recipe.tail() != null ? " / New Track / original kept" : " / Live, In Place and New Track available") : loaded.error();
             } else reload();
         }
         try { source = selection.read(window); context = source.label(); selectionFailure = null; }
@@ -151,9 +156,12 @@ final class LabPanel extends doV {
                         running ? null : () -> { selected = index; recipe = null; patternId = null; mode = index == 1 ? "new_track" : index == 3 ? "in_place" : "live"; message = ""; reload(); OCx(); });
             }
             text(g, font, pad, 552, recipe != null ? recipe.name() : NAMES[selected], TEXT, width);
-            if (recipe != null && !recipe.patterns().isEmpty()) {
+            if (recipe != null && recipe.preset() != null) {
+                button(g,font,pad,584,width,24,presetPath==null?"Choose local native FX preset...":presetPath.getFileName()+" / Choose...",SURFACE,
+                        running || choosingPreset ? null : this::choosePreset);
+            } else if (recipe != null && !recipe.patterns().isEmpty()) {
                 var pattern = chosenPattern();
-                button(g, font, pad, 584, width, 24, "Pattern / " + pattern.name() + " / Choose...", SURFACE,
+                button(g, font, pad, 584, width, 24, (recipe.fx() != null ? "Variation / " : "Pattern / ") + pattern.name() + " / Choose...", SURFACE,
                         running ? null : () -> { showPatterns = true; scroll = 0; OCx(); });
             } else if (recipe != null && recipe.tail() != null) {
                 button(g, font, pad, 584, width, 24, executor.lastReport == null ? "Tail / " + recipe.tail().maxTailSeconds() + " s budget" : "Tail analysis / View report...", SURFACE,
@@ -161,7 +169,7 @@ final class LabPanel extends doV {
             } else text(g, font, pad, 584, implemented(selected) ? recipe == null ? "Loading recipe..." : String.format(Locale.ROOT,
                     "SVF bandpass / %.0f Hz to %.0f Hz", recipe.fromHz(), recipe.toHz()) : DESCRIPTIONS[selected], MUTED, width);
             double half = (width - wGt(8)) / 2;
-            button(g, font, pad, 616, half, 40, "View steps / JSON", SURFACE, () -> { showSource = true; scroll = 0; OCx(); });
+            button(g, font, pad, 616, half, 40, recipe != null && recipe.fx() != null ? "Schedule / JSON" : "View steps / JSON", SURFACE, () -> { showSource = true; scroll = 0; OCx(); });
             button(g, font, pad + half + wGt(8), 616, half, 40, loading == null ? "Reload recipe" : "Loading...", SURFACE,
                     loading == null && !running && implemented(selected) ? this::reload : null);
             text(g, font, pad, 680, "OUTPUT MODE", MUTED, width);
@@ -174,35 +182,67 @@ final class LabPanel extends doV {
                         running ? null : () -> { mode = value; message = ""; OCx(); });
             }
             boolean available = implemented(selected) && recipe != null;
-            text(g, font, pad, 768, available ? recipe.tail() != null ? "Wet reversed lead-in / original source kept." : mode.equals("live") ? "Editable Filter+ and Arranger automation." : mode.equals("in_place") ? "Print selection / remove recipe FX / keep track FX." : "Print to new track / mute original selection." : "Planned / not available in this build.", TEXT, width);
-            button(g, font, pad, 800, width, 48, running ? "APPLYING RECIPE..." : available ? "GO / APPLY " + recipe.name().toUpperCase(Locale.ROOT) : "NOT AVAILABLE YET", LIME,
-                    !running && available && source != null ? this::run : null);
+            text(g, font, pad, 768, available ? recipe.preset() != null ? mode.equals("live") ? "Nested native FX / bypassed outside selection." : mode.equals("in_place") ? "Print owned preset / remove container / keep track FX." : "Print post-fader / mute original selection." : recipe.recut() != null ? mode.equals("in_place") ? "Recut pre-FX audio / keep track processing once." : "Recut post-fader audio / mute original selection." : recipe.tail() != null ? "Wet reversed lead-in / original source kept." : recipe.fx() != null ? mode.equals("live") ? "Seeded FX + automation / -6 dB headroom." : mode.equals("in_place") ? "Print owned FX / remove container / keep track FX." : "Print post-fader / mute original selection." : mode.equals("live") ? "Editable Filter+ and Arranger automation." : mode.equals("in_place") ? "Print selection / remove recipe FX / keep track FX." : "Print to new track / mute original selection." : "Planned / not available in this build.", TEXT, width);
+            button(g, font, pad, 800, width, 48, running ? "APPLYING RECIPE..." : available ? recipe.preset()!=null ? "GO / APPLY PRESET" : "GO / APPLY " + recipe.name().toUpperCase(Locale.ROOT) : "NOT AVAILABLE YET", LIME,
+                    !running && !choosingPreset && available && source != null && (recipe.preset()==null || presetPath!=null) ? this::run : null);
             text(g, font, pad, 872, message.isBlank() ? "Printed modes verify WAV before replacing clips" : message, MUTED, width);
         } finally { g.jTs(); }
     }
 
     private void drawSource(ijY g, iiG font, double x, double width) {
-        button(g, font, x, 24, width, 40, "Back to Recipe Lab", SURFACE, () -> { showSource = false; showReport = false; scroll = 0; OCx(); });
-        text(g, font, x, 104, showReport ? "WAV / TAIL REPORT" : "RECIPE / DATA CONTRACT", PINK, width);
-        String content = showReport ? executor.lastReport : recipe != null ? recipe.source() : "This recipe is planned or unavailable.\nNo operations are executed.";
+        String content = viewedContent();
         if (content == null) content = "No report available.";
-        int line = 0;
-        for (String value : content.split("\n")) text(g, font, x, 144 + line++ * 24, value, TEXT, width);
+        String[] lines=content.split("\n");
+        var page=TextPages.at(scroll,lines.length,wGt(24),cBV()-wGt(192));
+        double saved=page.offset(); scroll=0;
+        button(g,font,x,24,width,40,"Back to Recipe Lab",SURFACE,() -> {showSource=false;showReport=false;scroll=0;OCx();});
+        double half=(width-wGt(8))/2;
+        button(g,font,x,72,half,32,"Previous page",SURFACE,saved>0 ? () -> {scroll=page.previous();OCx();} : null);
+        button(g,font,x+half+wGt(8),72,half,32,"Next page",SURFACE,saved<page.maximum() ? () -> {scroll=page.next();OCx();} : null);
+        text(g,font,x,136,showReport?"WAV / TAIL REPORT":"RECIPE / DATA CONTRACT",PINK,width);
+        scroll=saved;
+        int first=page.firstLine();
+        double local=page.remainder();
+        for(int i=first;i<lines.length;i++) {
+            double y=wGt(176)+(i-first)*wGt(24)-local;
+            if(y>cBV())break;
+            if(y>=wGt(160))g.beI(x,y,fit(font,lines[i],width),TEXT);
+        }
     }
 
-    private static boolean implemented(int index) { return index >= 0 && index <= 2; }
+    private String viewedContent() {
+        return showReport ? executor.lastReport : recipe != null
+                ? ((recipe.fx() != null || recipe.preset() != null) && executor.lastReport != null ? executor.lastReport + "\nRECIPE\n" : "") + recipe.source()
+                : "This recipe is planned or unavailable.\nNo operations are executed.";
+    }
+
+    private static boolean implemented(int index) { return index >= 0 && index <= 5; }
     private Recipe.Pattern chosenPattern() {
         return recipe.patterns().stream().filter(p -> p.id().equals(patternId)).findFirst().orElse(recipe.patterns().getFirst());
     }
     private void drawPatterns(ijY g, iiG font, double x, double width) {
         button(g, font, x, 24, width, 40, "Back to Recipe Lab", SURFACE, () -> { showPatterns = false; scroll = 0; OCx(); });
-        text(g, font, x, 104, "CHOOSE A CUTOFF PATTERN", PINK, width);
+        text(g, font, x, 104, recipe.fx() != null ? "CHOOSE A STORED SEED" : recipe.recut() == null ? "CHOOSE A CUTOFF PATTERN" : "CHOOSE A RECUT PATTERN", PINK, width);
         int row = 0;
         for (var pattern : recipe.patterns()) {
             button(g, font, x, 128 + row++ * 48, width, 40, pattern.name(), pattern.id().equals(patternId) ? LIME : SURFACE,
-                    () -> { patternId = pattern.id(); showPatterns = false; scroll = 0; message = pattern.name() + " / repeats in musical beats"; OCx(); });
+                    () -> { patternId = pattern.id(); showPatterns = false; scroll = 0; message = pattern.name() + (recipe.fx() != null ? " / deterministic FX choices" : " / repeats in musical beats"); OCx(); });
         }
-        text(g, font, x, 144 + row * 48, "Repeats from selection start; last cycle is clipped.", MUTED, width);
+        text(g, font, x, 144 + row * 48, recipe.fx() != null ? "Grid " + recipe.fx().grid() + " beats / same seed, same choices." : recipe.recut() == null ? "Repeats from selection start; last cycle is clipped." : "Grid " + recipe.recut().grid() + " beats / select complete pattern cycles.", MUTED, width);
+    }
+
+    private void choosePreset() {
+        choosingPreset=true; message="Choose a native FX preset without media or plug-ins..."; OCx();
+        CompletableFuture.supplyAsync(() -> {
+            try { return PresetPicker.choose(presetPath); }
+            catch(Exception failure){ throw new java.util.concurrent.CompletionException(failure); }
+        }).whenComplete((path,failure) -> drf.EO().asyncExec(() -> {
+            choosingPreset=false;
+            if(failure!=null)message=RunStatus.failure(failure);
+            else if(path!=null){presetPath=path;message="Preset selected / checked on Go before edits.";}
+            else message="Preset selection cancelled.";
+            OCx();
+        }));
     }
 
     private void run() {
@@ -211,12 +251,14 @@ final class LabPanel extends doV {
             NativeSelection.Source captured = selection.read(window);
             running = true;
             String name = recipe.name();
+            boolean recut = recipe.recut() != null;
+            boolean fx = recipe.fx() != null || recipe.preset() != null;
             message = "Applying " + name + " to the captured range...";
-            executor.execute(recipe, captured, mode, patternId, () -> window.cdX() == captured.project(), progress -> drf.EO().asyncExec(() -> { message = progress; OCx(); })).whenComplete((done, failure) -> drf.EO().asyncExec(() -> {
+            executor.execute(recipe, captured, mode, patternId, presetPath, () -> window.cdX() == captured.project(), progress -> drf.EO().asyncExec(() -> { message = progress; OCx(); })).whenComplete((done, failure) -> drf.EO().asyncExec(() -> {
                 running = false;
-                if (failure == null) message = name + " applied / native Undo uses multiple steps";
+                if (failure == null) message = name + (recut ? " applied / one native Undo step" : " applied / native Undo uses multiple steps");
                 else {
-                    message = RunStatus.failure(failure);
+                    message = RunStatus.failure(failure, recut, fx);
                     if (RunStatus.unwrap(failure) instanceof java.util.concurrent.CancellationException)
                         MOD.log(name + " cancelled; original clips kept.");
                     else MOD.log(name + " stopped", failure);
@@ -270,7 +312,8 @@ final class LabPanel extends doV {
         return null;
     }
     @Override public void beI(dLn gesture) {
-        String viewed = showReport ? executor.lastReport : showSource && recipe != null ? recipe.source() : null;
+        if(!wheelSeen){wheelSeen=true;MOD.log("Panel wheel received / dy="+gesture.BZt());}
+        String viewed = showReport || showSource ? viewedContent() : null;
         double content = wGt(viewed != null ? 180 + viewed.split("\n").length * 24 : 896);
         scroll = Math.max(0, Math.min(Math.max(0, content - cBV()), scroll - gesture.BZt()));
         OCx();

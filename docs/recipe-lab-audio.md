@@ -4,7 +4,14 @@ Status: Reverse Reverb dev.17 implements the completed-WAV tail worker and
 float32 trim/fade/reverse path described below. Defaults are now packaged in
 `recipe-lab/package/recipes/reverse-reverb.json`; they remain adjustable recipe
 settings rather than acoustic constants. See [implementation limits](../recipe-lab/README.md#reverse-reverb)
-and [native validation](recipe-lab-validation.md). Other offline tool families
+and [native validation](recipe-lab-validation.md). Drum Recut dev.19 adds bounded
+grid reorder/repeat/rest/reverse processing of a completed WAV, exact output
+frame counts and per-slice fades; see [its implementation contract](../recipe-lab/README.md#drum-recut).
+Random FX Cuts generates a deterministic offline JSON schedule, then applies
+native devices/automation. Its printed WAVs use the shared format/duration check;
+it does not run tail analysis or append tails. See
+[its implementation contract](../recipe-lab/README.md#random-fx-cuts).
+Other offline tool families
 and the richer prototype controls remain proposals.
 
 Purpose: Analyze and optionally transform recipe bounces before committing them

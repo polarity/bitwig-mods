@@ -44,6 +44,7 @@ final class NativeSweep {
 
     static Owned restored(NativeSelection.Source source, Owned expected,
                           List<com.bitwig.flt.document.core.master.device.sgH> originals) {
+        if (expected.device().beI().equals(NativeFx.CHAIN)) return NativeFx.restored(source, expected, originals);
         var chain = new ArrayList<com.bitwig.flt.document.core.master.device.sgH>();
         for (int i = 0; i < source.track().YQe().XnJ(); i++) chain.add(source.track().YQe().ymo(i));
         var candidate = RestoredOwnership.candidate(originals, chain, insertion(source.track()));
@@ -211,7 +212,7 @@ final class NativeSweep {
     }
     private static String key(String value) { return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", ""); }
 
-    private static eIn write(pgS lanes, PES address, List<RecipePlan.Point> points, aG hzRange) {
+    static eIn write(pgS lanes, PES address, List<RecipePlan.Point> points, aG hzRange) {
         var lane = lanes.Gef(address, false, false, false);
         if (lane == null) throw new IllegalStateException("Bitwig did not create an automation lane.");
         BrN curve = lane.tWW().Fhl();

@@ -243,7 +243,7 @@ final class NativeReverse {
         try { return WaveCheck.read(path, seconds); }
         catch (Exception error) { throw new IllegalStateException("Source WAV check failed; retained at " + path, error); }
     }
-    private static void addAudio(ApiProject api, ApiTrack track, Path path, double start, double length, String name) {
+    static void addAudio(ApiProject api, ApiTrack track, Path path, double start, double length, String name) {
         var factory = api.getFactory(); var sample = factory.createSampleReferenceForLocalFile(path.toFile());
         if (sample == null) throw new IllegalStateException("Could not open prepared audio.");
         var clip = factory.createAudioClip(false); clip.setTitle(name); clip.setTime(start); clip.setDuration(length);

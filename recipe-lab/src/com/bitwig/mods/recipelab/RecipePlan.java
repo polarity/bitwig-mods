@@ -33,6 +33,15 @@ record RecipePlan(Recipe recipe, String patternId, double start, double end, Lis
         if (!recipe.outputs().contains(mode) || !List.of("live", "in_place", "new_track").contains(mode))
             throw new IllegalArgumentException("This recipe does not support the selected output mode.");
         var cutoff = new ArrayList<Point>();
+        if (recipe.preset() != null) return new RecipePlan(recipe,null,range.start(),range.end(),List.of(),List.of());
+        if (recipe.fx() != null) {
+            RandomFxPlan.create(recipe, patternId, range.start(), range.end());
+            return new RecipePlan(recipe, patternId, range.start(), range.end(), List.of(), List.of());
+        }
+        if (recipe.recut() != null) {
+            RecutAudio.pattern(recipe, patternId, range.end() - range.start());
+            return new RecipePlan(recipe, patternId, range.start(), range.end(), List.of(), List.of());
+        }
         if (recipe.tail() != null) {
             if (patternId != null) throw new IllegalArgumentException("Reverse Reverb does not accept a rhythm pattern.");
             return new RecipePlan(recipe, null, range.start(), range.end(), List.of(), List.of());

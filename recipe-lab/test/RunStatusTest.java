@@ -19,7 +19,15 @@ public final class RunStatusTest {
         try { recovered.join(); } catch (CompletionException expected) { /* Check the same primary failure below. */ }
         check(new CompletionException(cancellation), "Cancelled / cleanup failed; inspect Undo.");
         check(new IllegalStateException("WAV retained at render.wav", new java.io.IOException("Bad header")), "Stopped: WAV retained at render.wav");
-        System.out.println("RUN_STATUS_TEST_OK checks=8");
+        if (!RunStatus.failure(new CompletionException(new CancellationException()), true)
+                .equals("Cancelled / originals kept; WAVs retained.")) throw new AssertionError("Recut cancellation status");
+        if (!RunStatus.failure(new CompletionException(cancellation), true)
+                .equals("Cancelled / cleanup failed; inspect Undo.")) throw new AssertionError("Recut cleanup warning");
+        if (!RunStatus.failure(new CompletionException(new CancellationException()), false, true)
+                .equals("Cancelled / originals kept; Recipe FX disabled.")) throw new AssertionError("FX cancellation status");
+        if (!RunStatus.failure(new CompletionException(cancellation), false, true)
+                .equals("Cancelled / cleanup failed; inspect Undo.")) throw new AssertionError("FX cleanup warning");
+        System.out.println("RUN_STATUS_TEST_OK checks=12");
     }
     private static void check(Throwable failure, String expected) {
         if (!RunStatus.failure(failure).equals(expected)) throw new AssertionError(RunStatus.failure(failure));

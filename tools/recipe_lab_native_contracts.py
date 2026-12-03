@@ -1,4 +1,4 @@
-"""Bounded bytecode contracts for Recipe Lab's Windows 6.1.7 Reverse adapter.
+"""Bounded bytecode contracts for Recipe Lab's Windows 6.1.7 native adapters.
 
 Inspect the finished helper, including compiler-resolved overloads and lambda
 targets. These are regression tripwires, not a proof of native transactions.
@@ -33,7 +33,8 @@ class Method:
 
 
 class Bytecode:
-    def __init__(self, text):
+    def __init__(self, text, owner=OWNER):
+        self.owner = owner
         headers = list(re.finditer(r"^  ([^\n]+\([^\n]*\)(?: throws [^\n]+)?);\n    descriptor: ([^\n]+)\n", text, re.M))
         self.methods = {}
         for i, header in enumerate(headers):
@@ -47,7 +48,7 @@ class Bytecode:
         blocks = list(re.finditer(r"^  (\d+): #", bootstrap, re.M))
         for i, block in enumerate(blocks):
             end = blocks[i + 1].start() if i + 1 < len(blocks) else len(bootstrap)
-            self.targets[int(block[1])] = re.findall(r"REF_invoke\w+ " + re.escape(OWNER) + r"\.([\w$]+):", bootstrap[block.start():end])
+            self.targets[int(block[1])] = re.findall(r"REF_invoke\w+ " + re.escape(owner) + r"\.([\w$]+):", bootstrap[block.start():end])
         if not self.methods or not self.targets:
             raise ContractFailure("bytecode-shape", "Missing methods or lambda bootstrap targets")
 
@@ -64,8 +65,8 @@ class Bytecode:
             reference = match[1]
             if "." not in reference and "/" not in reference:
                 children.append(reference)
-            elif reference.startswith(OWNER + "."):
-                children.append(reference[len(OWNER) + 1:])
+            elif reference.startswith(self.owner + "."):
+                children.append(reference[len(self.owner) + 1:])
         return [self.method(name) for name in dict.fromkeys(children)]
 
     def paths(self, start, end, seen=()):
@@ -135,9 +136,9 @@ def check(text):
     return passed
 
 
-def disassemble(jdk_bin, helper):
+def disassemble(jdk_bin, helper, owner=OWNER):
     executable = Path(jdk_bin) / ("javap.exe" if os.name == "nt" else "javap")
-    return subprocess.run([executable, "-v", "-c", "-p", "-classpath", helper, OWNER.replace("/", ".")],
+    return subprocess.run([executable, "-v", "-c", "-p", "-classpath", helper, owner.replace("/", ".")],
                           check=True, capture_output=True, text=True, timeout=30).stdout
 
 
@@ -170,3 +171,5 @@ def check_packaged(jdk_bin, helper):
         else:
             raise AssertionError(f"Native regression went undetected: {expected}")
     print(f"REVERSE_NATIVE_CONTRACTS_OK checks={len(checks)} rejected_mutations={len(mutations)}", flush=True)
+    from recipe_lab_recut_contracts import check_packaged as check_recut
+    check_recut(jdk_bin, helper)

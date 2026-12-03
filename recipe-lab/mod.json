@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "mod": {
-    "id": "recipe-lab", "name": "Project: Recipe Lab", "version": "0.1.0-dev.18",
+    "id": "recipe-lab", "name": "Project: Recipe Lab", "version": "0.1.0-dev.23",
     "author": "Polarity", "description": "Context-aware production recipes in a native side-panel tab.",
     "area": "Project", "documentation": "readme"
   },
@@ -12,6 +12,7 @@
     {"id": "panel-management-framework", "min_version": "0.3.0-dev.8"}
   ],
   "resources": {
+    "preset-dialog": {"kind": "file", "path": "helper.jar"},
     "readme": {"kind": "file", "path": "README.md", "media_type": "text/markdown"},
     "lab_icon": {"kind": "bitwig", "path": "icons/panel_items/TunerHistory.svg"},
     "renders": {"kind": "directory", "path": "renders", "persistence": "preserve"},

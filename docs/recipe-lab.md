@@ -28,9 +28,18 @@ pane**. The Arranger, transport and tracks in FigCraft are host context and are
 not reimplemented. Sweep and Low Pass Rhythm now have native Live, In Place and New Track operations,
 with pre-existing-FX insertion, a custom In Place render junction, completed-WAV
 validation and coordinated source-edit/recipe-cleanup commits. Full asynchronous
-single-step Undo and the other recipes remain planned. Reverse Reverb now has a
+single-step Undo for effect recipes and the remaining recipes remain planned. Reverse Reverb now has a
 New Track adapter with isolated post-fader capture, completed-WAV tail analysis
-and a separate reversed lead-in; the original source is preserved. The [implementation
+and a separate reversed lead-in; the original source is preserved. Drum Recut has
+a bounded In Place/New Track adapter with completed-WAV grid processing and a
+native pattern picker. Random FX Cuts adds stored seeds, bounded native effect
+settings, a retained JSON schedule and all three output modes; see its
+[implementation limits](../recipe-lab/README.md#random-fx-cuts). Apply Preset now
+has a bounded native-only adapter with a real local file chooser, detached
+preflight and scoped owned Chain; plug-in/media dependency resolution remains
+planned. See [its limits](../recipe-lab/README.md#apply-preset).
+In Place recuts pre-FX input so retained processing runs
+once; New Track recuts post-fader audio on a neutral sibling. The [implementation
 README](../recipe-lab/README.md) owns supported instrument/routing limits; the
 [live validation record](recipe-lab-validation.md) distinguishes measured behavior
 from remaining acceptance work.
@@ -492,6 +501,15 @@ note into a quarter note. Reset/open the cutoff and bypass at the boundary as
 declared. A library may contain many patterns under this one recipe.
 
 ### Drum Recut
+
+Implemented subset in dev.19: audio clips on tracks without instruments,
+constant tempo, full four-beat factory-pattern cycles, up to 60 seconds/4096
+slices. Broken Beat, Stutter & Rest and Reverse Fill are reproducible mappings;
+JSON supplies grid, fades and mappings. The native picker is a sidebar page.
+Seeded variation, partial-cycle behavior and broader source support below remain
+proposals. Native In Place prints before retained track FX, while New Track
+rearranges post-fader captured audio. The [implementation README](../recipe-lab/README.md#drum-recut)
+owns the exact signal-path and routing limitations.
 
 Slice the selected audio at the requested beat grid (for example 1/16), preserving
 source offsets, tempo and total selection length. A named pattern maps output

@@ -4,7 +4,7 @@ Status: Targeted development checks passed on 2026-12-03. This is not full relea
 acceptance. [Recipe Lab README](../recipe-lab/README.md) defines implemented scope;
 [the concept](recipe-lab.md) defines the wider planned product.
 
-Latest addition: [Offline native regression checks](#offline-native-regression-checks).
+Latest addition: [Random FX Cuts dev.21](#random-fx-cuts-dev21--2026-12-03).
 
 ## Initial Live-only environment and installation
 
@@ -971,3 +971,455 @@ These are intentionally version-specific regression tripwires for Windows
 6.1.7, not a bytecode verifier or proof of native transactional behavior. They
 do not replace live Undo reconstruction, render cancellation, project closure,
 window-focus/concurrent-run checks or routing/sidechain/audio comparisons.
+
+## Drum Recut dev.19
+
+Status: targeted offline and native checks passed on 2026-12-03, Windows Bitwig
+6.1.7 / Patchbay 0.36.0-dev.17, normal profile and 50 enabled mods. Only the
+disposable `F:/Temp/recipe-lab-live-2026-12-03/Recipe Lab Recut/Recipe Lab Recut/Recipe Lab Recut.bwproject`
+was edited. Single Display (Large), maximized 2560×1410, 125% was used; the
+previously recorded small-window clipping limitation remains unresolved.
+
+The packaged suite passes **207 contracts/Java checks plus six rejected negative
+mutations**: the prior 173 checks plus 34 new recut checks. The new tests cover
+strict recipe contracts, complete-cycle and resource limits, every sample of
+reordering/repetition/rests/reversal over multiple cycles at fractional BPM,
+stereo channel order, mono, fades, short native exports, exact duration and
+input/output file protection. Release preflight also passes package import,
+checksums, availability and offline preparation.
+
+| Native check | Observed result |
+| --- | --- |
+| Pattern picker | Broken Beat, Stutter & Rest and Reverse Fill are selectable and all three render successfully. |
+| In Place, selected clip 4–8 | One RAW clip replaces exactly that span; surrounding clips, existing Tool and other original track snapshots are preserved. No recipe device or automation is inserted. |
+| New Track, selected clip 4–8 | One device-free, 0 dB/center-pan destination is added inside the original nested group with the same output. Only the selected source clip is muted; every other original track snapshot is unchanged. |
+| Incoming sidechain | The retained Tool contains an Audio Sidechain modulating Volume at depth -0.45, in addition to its static -12 dB gain. New Track captures that processed signal; In Place captures pre-FX and retains Tool. |
+| Outgoing sidechain | New Track refuses the original source with downstream consumers before any project or history change. The successful New Track runs use a duplicated source without those consumers. |
+| Time Tool, partial clips 6–10 | In Place splits the 4–8 and 9–11 clips at beats 6 and 10, replaces exactly 6–10, and preserves the 4–6 and 10–11 fragments and offsets. |
+| Undo / Redo | Each complete run is one native Undo step. Both modes restore their normalized pre-run project/track snapshots; Redo reconstructs the result. The partial-clip run also restores its complete baseline in one Undo. |
+| Save / reload | After Redo of the partial-range result, a real close/reopen through `project_reload` loads a new project ID in 765 ms. Normalized project/track snapshots match, and the 6–10 RAW event retains its WAV, exact length and enabled original Tool. |
+| Refused context | A one-beat audio clip is refused for an incomplete four-beat cycle. A four-beat note clip on an instrument-bearing hybrid track is refused for unsupported input. Both leave history unchanged. |
+
+At 110 BPM, every four-beat output contains exactly **104,727 stereo frames** at
+48 kHz float32 (2.1818125 seconds). Independent Python verification compares all
+209,454 samples per output against the native source WAV and JSON slice mapping,
+including the 3 ms fades, rests and reverse slots. Seven initial/final outputs
+match exactly. The bypassed post-fader source WAV is byte-identical to the
+pre-FX source WAV. With Tool enabled, its incoming sidechain adds dynamic
+attenuation: the broken-pattern post/pre RMS difference is -15.147736 dB,
+not a static -12 dB null test. No extra recipe gain compensation is applied.
+
+The initial host checks used helper SHA256
+`971bed2c426327049b3bd7a4d5e121ba23df80a49aa48a8edfbf68c5a36ca277`.
+The final build only corrects the recut success message to say one native Undo
+step; In Place, New Track, Reverse Fill and partial-range checks were repeated
+with the final helper. Final normal-profile preparation took 54.156 seconds.
+Installed helper SHA256:
+`bdac18471472bfc21210840b379f64939ed9359acc2ae1f97afe33568e356dfb`.
+Final ZIP CRC, embedded README and all four recipe files match their repository
+sources; its helper matches the installed runtime and contains no fault probe.
+Final `dist/recipe-lab-0.1.0-dev.19.zip` SHA256:
+`4171b8d42b5675b4e6e8870bb8b0361f8c18a4017c14ce7262643c7f8e84e46b`.
+
+Evidence under `F:/Temp/recipe-lab-live-2026-12-03/`: `recut-dev19-host-evidence.json`,
+`recut-dev19-final-complete.json`, `check-recut-wavs.py` and
+`recut-dev19-wav-checks.json` and `recut-dev19-disk-reload.json`; referenced source/output WAVs remain in the mod's
+preserved renders directory. FigCraft development annotations on frames 3680,
+3986 and sidebar parameters 3972 document this bounded implementation and its
+differences from the broader prototype; the document was saved and read back.
+
+At this checkpoint, Recut-specific timeout/cancel, failed-placement fault injection, document closure
+and concurrent/multiple-window execution remained unverified in the host; see the
+[dev.20 follow-up](#drum-recut-recovery-dev20) for timeout/cancel/placement results. Existing
+filter/reverse fault tests and packaged bytecode contracts are not evidence for
+those new adapter paths. Musical audition on representative drum loops, custom
+pattern editing, partial cycles and random seed/variation also remain open.
+
+## Drum Recut recovery dev.20
+
+Status: targeted development checks on 2026-12-03, same Windows 6.1.7 / Patchbay
+0.36.0-dev.17 normal installation and 50-mod profile. The separate disposable
+`F:/Temp/recipe-lab-live-2026-12-03/Recut Fault Checks/Recut Fault Checks/Recut Fault Checks.bwproject`
+contains the previous recut result and incoming Audio Sidechain/Tool processing.
+Time Tool selects beats 4–8 on its independent audio source, crossing an existing
+4–6 clip and part of the 6–10 recut clip. Rollback must undo the split at beat 8,
+restore the original four-beat audio event and its source/warp/offset data, and
+retain the untouched 8–10 continuation. A prior clip-name edit and its undone
+successor deliberately leave both Undo and Redo populated before the probes.
+
+Production changes are limited to a volatile cross-thread native cancellation
+flag and specific status messages: Recut cancellation says originals are kept
+and WAVs retained; worker timeout names the timed-out recipe. The old generic
+status incorrectly claimed Filter+ was disabled even though Recut creates none.
+The 30-second limit and existing transaction/rollback behavior are unchanged.
+
+### Timeout
+
+The QA-only `recut-worker-path` and `recut-worker-audio` probes delay their real
+workers by 32 seconds against the unchanged 30-second timeout, in each output
+mode. A late path worker cannot start native rendering; a late audio worker may
+finish its unique unreferenced WAV but cannot place it. The timeout footer stays
+visible and Go becomes available again. No source clip is replaced or muted,
+no destination track remains, and original content and history are preserved.
+Worker timeouts do not abort an engine-owned native render: native cancellation
+continues to wait for the real completion callback before releasing the run.
+
+### Native cancellation
+
+The QA-only `recut-cancel` probe invokes the **same native progress Cancel handler**
+immediately after starting capture, for In Place and New Track. This tests the
+native handler and real engine callback, not a physical notification-button
+click. In both runs the engine callback reports `success=true` after cancellation;
+the explicit cancelled flag correctly wins this race, prevents WAV processing /
+placement and displays `Cancelled / originals kept; WAVs retained.` The project
+and both pre-existing history entries remain unchanged; Go is released.
+
+### Failed placement and Undo rollback
+
+Five synchronous failures are injected inside the final native transaction:
+
+| Probe | In Place | New Track |
+| --- | --- | --- |
+| Before adding audio | After splitting/removing selected fragments | After creating/routing the destination |
+| Inside the shared audio placement helper | After the populated RAW clip is added to the timeline | After the populated RAW clip is added to the new timeline |
+| After the first source mute | Not applicable | After destination population and the first selected original fragment is muted |
+
+All five roll back automatically through `PendingUndo.cancel()`. Snapshots of
+all ten original non-group/master tracks include complete clip/event data;
+the two source Tools additionally include parameters and modulation routes.
+Normalized content matches the original baseline after each failure. Original
+device identities/order and routing match; the newly created target is removed,
+all source splits/deletions/mutes are reversed, and **both original Undo and Redo
+IDs and labels remain exactly unchanged**. No user Undo is needed to recover.
+Each failure is followed by another accepted Go invocation without a restart.
+
+### Offline regression coverage
+
+Normal dev.20 passes **218 contracts/Java checks and ten rejected mutations**:
+two added status checks plus nine packaged Recut bytecode contracts extend the
+previous suite. The four additional negative mutations remove the worker
+timeout, pending callback guard, volatile cancellation flag or native placement
+transaction. The new checker also guards cancel-before-worker ordering,
+placement-before-source-muting and success-after-transaction. It follows actual
+packaged method/lambda targets. The real dev.19 helper is rejected at
+`recut-native-cancel` because its cancellation flag was not volatile; this is a
+visibility regression boundary, not evidence that a lost cancellation was
+reproduced in dev.19. These contracts remain bounded to this native adapter.
+
+QA dev.20-qa.1 helper SHA256:
+`cb602cb3c778e73fa10522f79bac6f05c1978f0697321ed7616f27a34be27cc5`.
+Its normal-profile preparation took 52.958 seconds. Probes exist only in the
+staged temporary workspace created by `tools/stage_recipe_lab_fault_probe.py`.
+Normal helper SHA256:
+`4fa73812741124d6d5e74dcdb8ac12582eba089e035448890b36bd3b622e2768`.
+Normal ZIP SHA256:
+`8eb6d615257a90c45757907734df52a4a53a59ef46772bf36604f96f2244756a`.
+
+Normal dev.20 was restored through Patchbay after every Bitwig process exited;
+normal-profile preparation took 53.085 seconds. Both In Place and New Track
+then completed regular 4–8 runs with one Undo step each. Their Undo restores
+the complete original project/track/event/Tool snapshots. The fixture baseline
+was saved and normal dev.20 remains installed. Its helper matches the ZIP;
+CRC, embedded README and all four recipe files match their repository sources,
+and the helper contains no FaultInjection class. The temporary QA ZIP was removed
+from `dist/` and `renders/qa-case.txt` was removed before the normal restart.
+
+Evidence is retained under `F:/Temp/recipe-lab-live-2026-12-03/` in
+`recut-dev20-fault-evidence.json`, `recut-dev20-qa-host.log`,
+`check-recut-fault-evidence.py` and `recut-dev20-fault-summary.json`. The independent
+evidence checker confirms all eleven complete-content/history comparisons.
+Regular smoke snapshots are retained in `recut-dev20-normal-smoke.json`.
+Document closure,
+engine failure without a callback, physical notification-click timing and
+concurrent/multiple-window Recut runs remain outside these targeted checks.
+
+## Random FX Cuts dev.21 — 2026-12-03
+
+Windows Bitwig 6.1.7 / Patchbay dev.17, normal profile with 50 selected mods.
+The disposable grouped routing fixture has a retained -12 dB Tool with incoming
+Audio Sidechain on the tested source. The Time-tool range 4–8 crosses two source
+clips and ends inside the second. New Track uses the copy without outgoing
+sidechain consumers. The original fixture remains saved separately.
+
+### Live and stored variations
+
+Seed 42 creates an owned serial Chain before the existing Tool, with Filter+,
+Reverb, Chorus, Bit-8 and Flanger. Native readback confirms -6 dB Chain wet gain,
+100% mix, 22 owned track lanes and the stored eight-cut schedule. Child on/off
+lanes have ten points (zero, eight cut starts and the end); root on/off has
+0/off, 4/on and 8/off. Continuous parameters use hold interpolation. The plan
+includes all five effects on this range. Live leaves original clips unchanged;
+one Undo removes preparation and restores the complete baseline snapshot.
+
+Seed 73 is selectable through the native picker and produces another schedule.
+Its owned Chain, five children and 22 lanes survive save/reload of the separate
+Random FX Persistence fixture. Schedule reproducibility concerns choices and
+settings, not sample-identical native modulation or reverb DSP.
+
+### In Place and New Track
+
+In Place replaces only 4–8 with one four-beat native audio clip. The remaining
+8–10 source fragment retains its two-beat play offset. The owned Chain and all
+22 lanes are removed; the original Tool, its sidechain route and later clips
+remain. Undo of commit restores the editable preparation; Redo produces the
+same normalized project/clip/parameter snapshots. Undo of commit and preparation
+restores the complete baseline.
+
+New Track produces an empty-device neutral sibling routed to the same parent
+Inner group. Only the two selected source fragments are muted; the later 8–10
+fragment remains active. The source retains only its original Tool and no owned
+automation. Two Undo steps restore the complete original snapshot.
+
+Independent WAV parsing confirms stereo 48 kHz float32, finite nonzero samples,
+104572 frames for each 4-beat print (155 frames below the rounded expected
+length, within the shared 2048-frame native allowance). In Place measures
+-30.4424 dBFS RMS / -16.4187 dBFS sample peak; New Track measures -43.8380 /
+-29.0372 dBFS. The difference includes the retained Tool/incoming sidechain;
+this is not a sample-null comparison or a general loudness guarantee.
+
+### Regression findings and offline checks
+
+The first host attempt failed before automation because the Chain's named slot
+was omitted. Native pending Undo restored original devices/clips and both empty
+history entries. The corrected resolver traverses primary and named slots with
+identity deduplication. A packaged-bytecode tripwire rejects the actual earlier
+broken helper at `fx-named-chain-slots` and rejects its negative mutation.
+See [development notes](DEV-NOTES.md) for this, the raw SDK list compilation
+failure, factory defaults and the report-scroll correction.
+
+The current suite passes **244 contracts/Java checks and eleven rejected
+mutations**, including 23 deterministic schedule/schema cases, two FX status
+regressions and the named-slot contract. Import/checksum/availability and isolated
+preparation pass. Evidence: `random-dev21-evidence.json`,
+`check-random-wavs.py` and `random-dev21-wav-checks.json` under
+`F:/Temp/recipe-lab-live-2026-12-03/`.
+
+### Injected final-placement failures
+
+A separate staged dev.21-qa.1 helper injects two failures: In Place immediately
+after adding rendered audio, and New Track after destination creation, audio
+population and the first original fragment mute. Each commit rolls back before
+recovery. Complete original clip/event, Tool parameter/modulator, device-order
+and routing snapshots match the baseline in both cases; the temporary target,
+splits/deletions and mute are reversed. Both precommit Undo/Redo tokens remain
+exactly unchanged immediately after rollback.
+
+The disabled/reconstructed owned Chain and its 22 lanes are resolved by native
+atom identity after deletion Undo. Delayed failure cleanup succeeds: all owned
+lanes are removed and the retained Chain is disabled, with originals unchanged.
+The failure remains visible, Go is released, and another run can start. Owned
+readback enabled flags can differ while engine automation settles; original
+content comparisons explicitly exclude owned device state. This does not claim
+the entire failed run leaves history unchanged: preparation and failure cleanup
+are separate native Undo steps.
+
+QA helper SHA256: `ffe0047a9145ece7a43f747ce794970fbf52f61a11e27616535f1df4d4ae3914`.
+Normal-profile QA preparation: 54.804 seconds. Evidence:
+`random-dev21-qa-evidence.json` and `random-dev21-qa-host.log` in the same folder.
+These are placement/ownership checks; FX-specific file-worker timeout,
+physical render cancellation, closed-document and simultaneous-window runs
+remain untested. The broader shared filter/print recovery tests above are not
+silently counted as new Random FX host cases. Apply Preset remains planned.
+
+### Final normal package and Hybrid smoke
+
+Normal dev.21 was restored through Patchbay after every Bitwig process exited;
+normal-profile preparation took 54.782 seconds. The helper and packaged README
+match the installed bytes; all five recipe JSON files match repository sources,
+ZIP CRC passes and no FaultInjection class or qa-case switch remains.
+Normal helper SHA256:
+`7e651a8bbfd970a30d29fb70ae7e6e4231b16e1bb9fc9740aa30da3e483effc4`.
+ZIP SHA256:
+`81eb3ba8dcd0b38902ed405df72d5613f393e51d2e4d6cd5e96462af717a63fb`.
+
+The final normal build additionally processes a clicked 12–13 note clip on a
+Hybrid track with Polymer plus three retained FX. In Place replaces that one
+beat with audio, removes only the new Random FX Chain/lanes, keeps all four
+original devices and leaves the following note clip starting at 13 intact.
+Two Undo steps restore the complete original project snapshot, then the fixture
+baseline is saved. `random-dev21-final-smoke.json` retains the evidence. The
+normal package remains installed; Apply Preset is still unavailable.
+
+Schedule / JSON shows the retained schedule and recipe in the final build.
+Long-view wheel scrolling did not visibly respond to injected UI gestures and
+remains an open host UI issue; see development notes. The complete schedule is
+available on disk. No claim of successful full-report scrolling is made.
+
+## Apply Preset dev.22 — 2026-12-03
+
+### Native execution and ownership
+
+Windows Bitwig 6.1.7, normal Patchbay profile with 50 enabled mods. A local
+native Chain preset contains a Tool trimmed to -6 dB followed by Chorus.
+The named standalone chooser appears from the host, accepts the file and
+returns its name to the panel. Literal absolute paths plus Reload are also
+tested through the preserved recipe resource in `%LOCALAPPDATA%/BML/mods/recipe-lab/recipes/`.
+
+- Live on a 4–8 Time-tool range loads the three preset devices inside one
+  owned outer Chain. On/off points are exactly 0/off, 4/on, 8/off. Three Undo
+  steps restore the original complete project snapshot.
+- Audio In Place replaces 4–8 across two original clips and preserves the
+  unselected 8–10 continuation. Only the original Tool remains; no owned
+  automation lane remains. Four Undo steps restore the baseline.
+- New Track creates a neutral audio sibling in the same group, keeps the
+  original routing and mutes only the 4–6 and 6–8 source fragments. The 8–10
+  continuation stays unmuted; owned FX are removed. Four Undo steps restore
+  the baseline.
+- Hybrid In Place replaces the clicked 12–13 note clip with audio, keeps
+  Polymer and all three original FX, and leaves following notes at 13 intact.
+- A Polymer instrument preset is rejected before edits; complete before/after
+  project, clip, device, routing and history snapshots match.
+
+Independent float32 WAV checks: audio In Place peak 0.188533/RMS 0.037344;
+New Track peak 0.043509/RMS 0.007991; Hybrid In Place peak 0.138894/RMS
+0.044128. All samples are finite. These are signal-presence checks, not a
+null-test proof of every nested modulator or sidechain topology.
+
+Evidence: `F:/Temp/recipe-lab-live-2026-12-03/preset-dev22-evidence.json`,
+`preset-third-host.log` and the retained `polarity.preset-*.wav` files in the
+mod's renders resource. The tested normal helper SHA256 is
+`2d60124a4a1fc1ba25b9211b4f35074631bc72d43101659dafaae68bac0f6e51`.
+
+### Offline regression and open acceptance
+
+The suite passes 259 checks and rejects 12 mutations. The new serialized-root
+contract also rejects the actual earlier helper that read the null live-device
+backlink. Input-copy checks cover immutable unique copies and missing/empty
+files. Import/checksum/offline preparation passes for the reference build.
+
+Save/reload, chooser cancellation, simultaneous windows and media/plugin
+rejection are not counted as passed here until separately recorded below.
+The first failed-preflight host had an audio-engine shutdown wait; it was
+recovered through Bitwig's Stop Waiting control. The corrected host closed the
+same disposable fixture normally. Cause of the earlier wait remains unknown.
+
+### Preset preflight timeout
+
+The separate dev.22-qa.1 host build holds the preflight worker for 32 seconds.
+The production timeout stops at 30 seconds with the explicit no-project-edits
+message. After the late worker is logged, complete baseline and after snapshots
+(including Undo/Redo) still match; no owned Chain or automation is inserted.
+
+### Preset native-loading timeout
+
+With New Track selected, the QA build delays native insertion completion for
+32 seconds. After the 30-second timeout and logged late callback, the original
+project snapshot is unchanged after excluding the one retained owned Chain.
+That Chain contains the loaded preset but is disabled; there are zero owned
+automation lanes and no destination track, source mute or print commit.
+Two native Undo steps remove the load and container. This tests a late success
+callback, not a genuine missing-plug-in engine failure.
+
+### Preset partial In Place rollback
+
+The QA probe throws after inserting the bounced audio inside the final native
+transaction. Before recovery, the exact precommit Undo/Redo tokens remain;
+original clips, devices and routing are restored. The only snapshot difference
+is the owned Chain's current enabled value (on at the render start before
+commit, off after rollback). Recovery resolves the reconstructed nested Chain,
+removes its one owned on/off lane and leaves it disabled. Excluding that
+retained owned container, the complete original project snapshot matches.
+The failed commit adds no history step; WAV and input copies remain on disk.
+
+### Preset partial New Track rollback
+
+The second placement probe throws after destination creation/audio placement
+and the first source mute. Before recovery, no destination track or source
+mute survives; original project data and exact precommit Undo/Redo tokens are
+restored. Again, only the owned Chain's current on/off value changes to off.
+Recovery removes its one owned lane and keeps the reconstructed Chain disabled.
+After excluding that retained container, the original project snapshot matches.
+
+QA evidence: `preset-dev22-qa-evidence.json` and `preset-dev22-qa-host.log` in
+`F:/Temp/recipe-lab-live-2026-12-03/`. These cover delayed success callbacks and
+the two injected placement failures. Actual missing-media/plugin loading,
+closed-document/concurrent-window preset runs and physical render cancellation
+remain untested. The normal package must be restored after the QA probes.
+
+### Final normal package, reload and navigation
+
+Normal dev.22 was restored through Patchbay after every Bitwig Studio process
+exited. The installed helper and README match the final ZIP. All six packaged
+recipe files match repository text; the preserved Apply Preset resource is
+restored to its original parameter placeholder. ZIP CRC passes, and neither
+the FaultInjection class nor the qa-case switch remains in the normal setup.
+Helper SHA256: `6a628a2591ef75163ab1c9fcd15c460dbd6bda6c8d9ef8976399e5f07181d965`.
+ZIP SHA256: `73ff698ffee13c0b25cc081f33e881e455bfeb8bc4457453cc8ac9384024c87b`.
+
+The final helper additionally passes chooser Cancel with the previous filename
+retained, then a Live run, Save As and reload of a separate disposable project.
+The loaded Chain still contains Tool/Chorus, Tool gain remains -6 dB, and the
+outer automation points remain exactly 0/off, 4/on and 8/off. This fixture is
+`F:/Temp/recipe-lab-live-2026-12-03/Preset Live Reload/Preset Live Reload.bwproject`.
+The original fixture is reopened unchanged afterward.
+
+The 234-line Low Pass Rhythm recipe is navigable to its final closing brace
+through Next page; Next disables at the end. Previous page moves backward and
+the fixed Back button returns to the library. Wheel-up input does not move the
+view and produces no first-wheel diagnostic message in this run. Explicit
+paging passes; native wheel delivery remains unresolved.
+
+## Offline hardening dev.23 — 2026-12-03
+
+Scope: no live Bitwig edits, restart or package installation in this pass.
+The normal dev.22 helper remains installed with SHA256
+`6a628a2591ef75163ab1c9fcd15c460dbd6bda6c8d9ef8976399e5f07181d965`.
+Dev.23 builds/imports/checksums/prepares in an isolated offline loader workspace.
+
+### Preset files and acceptance policy
+
+23 new assertions cover the exact 16 MiB boundary, oversized inputs, directory
+refusal, empty/growing/shrinking/read-
+failing streams, partial writes, close failure and CREATE_NEW collisions.
+After-stat races use deterministic streams, not timing-sensitive filesystem
+threads. Only output created by that copy is removed; existing files survive.
+The existing 14 preset-plan/path checks also verify unique immutable copies.
+The shared device policy accepts 64 native audio FX and rejects 65, empty
+trees, media references, nested non-native devices and non-audio-FX kinds.
+This verifies policy decisions; actual serialized/native tree extraction still
+needs the existing host fixtures.
+
+### Chooser subprocess communication
+
+26 IPC assertions run with real child JVMs against both Temurin JDK 25.0.4.1
+and Bitwig's bundled Zulu runtime. They cover Unicode/space paths, Cancel,
+nonzero exit, malformed/duplicate response, over-limit output, timeout,
+interruption, child termination, invalid UTF-8/Base64, wrong extension and a
+missing executable. The tests open no Swing window and need no user input.
+
+The first Unicode test failed before the argument-encoding fix: this Windows
+environment uses native/JNU Cp1252. The chooser now receives its initial path
+as Base64/UTF-8 too. Overflow output kills the child immediately instead of
+leaving a full pipe until the ten-minute interaction timeout. Tests use short
+deadlines without changing that production timeout.
+
+### Native guards and text navigation
+
+Six packaged preset contracts check serialized-root access, pending preflight
+and native-load callbacks, native-load timeout, shared device policy and media
+refusal. Three additional binding contracts check the parent/child encoding
+and native panel's use of the tested paging helper. Each has a negative mutation.
+These are bounded regression tripwires, not proof of native queue behavior.
+
+1,781 paging assertions cover all rows of empty/short/234-line text, small/large
+viewports, fractional scaling, content shrink, window growth, page termination
+and previous/next bounds. They found skipped rows from the former minimum page
+step and stale offsets after resize/content change. Native wheel delivery stays
+open; no new native UI/audio acceptance is claimed for dev.23.
+
+The complete suite passes. In addition to 20 rejected bytecode mutations,
+three executed source mutations fail specifically for missing partial-copy
+cleanup, skipped rows and stale offsets. Build/test entry point:
+`tools/test_recipe_lab.py`; it runs automatically during package preflight.
+The first cleanup mutation fixture did not compile because its replacement no
+longer threw IOException; using a non-deleting IOException-capable file query
+made it executable, after which the intended cleanup assertion rejected it.
+The exact delivered ZIP passes a repeat run recorded in
+`F:/Temp/recipe-lab-offline-dev23/final-checks.log`; no child test JVM remains.
+
+Dev.23 helper SHA256:
+`184445c2a22c9643ed007a2e2805e0813fb9a4509a55c737371c710b0bf9387d`.
+Tester ZIP SHA256:
+`c2dba9e5808dad523565f50b6a9df5c1d43c350ee68a314ad02c14264fd4d4f6`.
+Native chooser interaction and the refactored adapter/paging integration remain
+to be checked in Bitwig before treating dev.23 as host-accepted.

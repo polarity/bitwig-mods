@@ -239,7 +239,7 @@ final class NativePrint {
         });
     }
 
-    private static List<Pb> inside(Prepared p) {
+    static List<Pb> inside(Prepared p) {
         var lane = p.source().track().ZNA().DYQ();
         var context = p.source().project().PqZ().DYQ();
         for (double at : new double[]{p.plan().start(), p.plan().end()}) {
@@ -251,7 +251,7 @@ final class NativePrint {
         return result;
     }
 
-    private static TrackGroup parent(TrackGroup group, PiT source) {
+    static TrackGroup parent(TrackGroup group, PiT source) {
         for (Object value : group.mainTracks()) {
             if (value instanceof ApiObject object && object.getTarget() == source) return group;
             if (value instanceof TrackGroup child) { var found = parent(child, source); if (found != null) return found; }
@@ -278,7 +278,7 @@ final class NativePrint {
         if (Math.abs(seconds - p.seconds()) > 1e-7) throw new IllegalStateException("Tempo changed during the recipe; no replacement was committed.");
     }
 
-    private static void rejectSourceConsumers(NativeSelection.Source source) {
+    static void rejectSourceConsumers(NativeSelection.Source source) {
         // Muting source fragments silences their old taps. Never silently reroute a user's
         // sidechain/receiver to a post-fader print with different pre/post/device semantics.
         for (Object item : m1k.beI(source.project(), jN.class, null).toList()) if (item instanceof jN input) {
