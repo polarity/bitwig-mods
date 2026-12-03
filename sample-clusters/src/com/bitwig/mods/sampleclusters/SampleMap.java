@@ -73,7 +73,7 @@ final class SampleMap extends dXM {
     private final List<Visit> history = new ArrayList<>(HISTORY_SIZE);
     private final List<FilterButton> historyButtons = new ArrayList<>(HISTORY_SIZE);
     private final HashMap<Path, Galaxy.Point> trailPositions = new HashMap<>();
-    private final dBz foldersButton, rescanButton, zoomOutButton, zoomInButton, fitButton;
+    private final dBz foldersButton, rescanButton, pauseScanButton, resumeScanButton, zoomOutButton, zoomInButton, fitButton;
     private final FilterButton similarButton, stopButton, correctButton;
     private final FilterButton cloudButton, characterButton, lengthButton, xAxisButton, yAxisButton;
     private final CorrectionBar correctionBar;
@@ -145,6 +145,8 @@ final class SampleMap extends dXM {
                 .map(name -> Galaxy.indexed(demoPath.resolve(name + ".wav"), .5)).toList());
         foldersButton = button("Folders…", library::editFolders);
         rescanButton = button("Rescan", library::rescan);
+        pauseScanButton = button("Pause", library::pause);
+        resumeScanButton = button("Resume", library::resume);
         var editor = edN.beI(new eem(query));
         searchEditor=editor;
         editor.a_(zfc.beI());
@@ -195,13 +197,16 @@ final class SampleMap extends dXM {
 
     private void updateIndex(SampleLibrary.State state) {
         boolean controlsChanged = index == null || state.busy() != index.busy()
-                || state.snapshot() != index.snapshot();
+                || state.snapshot() != index.snapshot() || state.progress() != index.progress()
+                || !state.status().equals(index.status());
         index = state;
         var snapshot = state.snapshot();
         Galaxy next = snapshot.folders().isEmpty() ? demo : snapshot.galaxy();
         if (controlsChanged) {
             foldersButton.Jej().setBoolValue(!state.busy());
-            rescanButton.Jej().setBoolValue(!state.busy() && !snapshot.folders().isEmpty());
+            rescanButton.Jej().setBoolValue(!state.busy() && !snapshot.resumable() && library.scanActionEnabled());
+            pauseScanButton.Jej().setBoolValue(state.busy() && library.scanActionEnabled());
+            resumeScanButton.Jej().setBoolValue(!state.busy() && snapshot.resumable());
         }
         if (sourceGalaxy != next) {
             if (previewRequested) stopPreview();
@@ -419,7 +424,10 @@ final class SampleMap extends dXM {
         scrubbingCheckbox.beI(padding() + mapWidth() - checkboxWidth, wGt(4L), checkboxWidth, buttonHeight);
         long half = Math.max(0, (mapWidth() - gap) / 2);
         foldersButton.beI(padding(), wGt(30L), half, buttonHeight);
-        rescanButton.beI(padding() + half + gap, wGt(30L), half, buttonHeight);
+        var scanControl = index.busy() ? pauseScanButton : index.snapshot().resumable() ? resumeScanButton : rescanButton;
+        for (var widget : List.of(rescanButton, pauseScanButton, resumeScanButton))
+            widget.beI(0, 0, 0, 0);
+        scanControl.beI(padding() + half + gap, wGt(30L), half, buttonHeight);
         var search = searchRow();
         long inset = wGt(5L);
         searchField.beI(search.x + inset, search.y + inset, Math.max(0, search.width - 2 * inset),
@@ -1078,7 +1086,7 @@ final class SampleMap extends dXM {
         void layout() {
             clearTooltip();
             // These controls remain the existing native actions; the shell draws their replacements.
-            for (var widget : List.of(foldersButton, rescanButton, zoomOutButton, zoomInButton, fitButton,
+            for (var widget : List.of(foldersButton, rescanButton, pauseScanButton, resumeScanButton, zoomOutButton, zoomInButton, fitButton,
                     similarButton, stopButton, correctButton, clearButton, cloudButton, characterButton,
                     lengthButton, xAxisButton, yAxisButton, scrubbingCheckbox, filterBar.toggle, filterBar.reset)) widget.beI(0, 0, 0, 0);
             for (var widget : historyButtons) widget.beI(0, 0, 0, 0);
@@ -1163,11 +1171,14 @@ final class SampleMap extends dXM {
             if (w > 0 && h > 0) hits.add(new Hit(x,y,w,h,tip,action,point,null,false));
         }
         void control(ijY g, iiG f, long x, long y, long w, String title, boolean active, Runnable action) {
+            control(g,f,x,y,w,title,active,action,true);
+        }
+        void control(ijY g, iiG f, long x, long y, long w, String title, boolean active, Runnable action, boolean enabled) {
             long h = wGt(32L);
             fill(g, active ? SZB.beI(49, 73, 65) : SZB.beI(35, 43, 50), x, y, w, h);
             if (active) { fill(g, SZB.beI(168, 201, 188), x, y, w, wGt(1L)); }
-            buttonCaption(g,f,x,y,w,h,title,active ? SZB.beI(168, 201, 188) : TEXT);
-            hit(x,y,w,h,title,action,null);
+            buttonCaption(g,f,x,y,w,h,title,!enabled ? MUTED : active ? SZB.beI(168, 201, 188) : TEXT);
+            if (enabled) hit(x,y,w,h,title,action,null);
         }
         void buttonCaption(ijY g,iiG f,long x,long y,long w,long h,String title,SZB tint) {
             String text=fitText(f,title,Math.max(0,w-wGt(12L)));
@@ -1180,9 +1191,11 @@ final class SampleMap extends dXM {
             fill(g, SZB.beI(20,25,29), 0,0,rtK(),cBV());
             var f = kJ_().beI(fxI(), SampleMap.this); g.beI(f);
             fill(g, SZB.beI(29,36,42),0,0,rtK(),wGt(64L));
-            label(g,f,margin(),wGt(36L),rtK()-wGt(tiny()?176L:288L),rtK()<wGt(400L)?"SC":"Sample Clusters",TEXT);
-            control(g,f,rtK()-wGt(tiny()?152L:224L),wGt(16L),wGt(tiny()?80L:112L),"Folders…",false,library::editFolders);
-            control(g,f,rtK()-wGt(tiny()?64L:104L),wGt(16L),wGt(tiny()?48L:88L),tiny()?"↻":"Rescan",false,library::rescan);
+            label(g,f,margin(),wGt(36L),rtK()-wGt(tiny()?192L:288L),rtK()<wGt(400L)?"SC":"Sample Clusters",TEXT);
+            control(g,f,rtK()-wGt(tiny()?168L:224L),wGt(16L),wGt(tiny()?80L:112L),"Folders…",false,library::editFolders,
+                    index == null || !index.busy());
+            control(g,f,rtK()-wGt(tiny()?80L:104L),wGt(16L),wGt(tiny()?64L:88L),library.scanActionCaption(),false,
+                    library::scanAction,library.scanActionEnabled());
             if (wide() && index != null) label(g,f,wGt(720L),wGt(36L),rtK()-wGt(960L),
                     index.snapshot().count()+" samples · "+index.snapshot().folders().size()+" folders",MUTED);
             long navX = wide() && !page.equals("Pack") ? wGt(496L) : margin();

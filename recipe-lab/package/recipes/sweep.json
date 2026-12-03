@@ -1,0 +1,12 @@
+{
+  "schema": "recipe-lab/1",
+  "id": "polarity.sweep",
+  "name": "Sweep",
+  "description": "SVF bandpass: 30 Hz to 2000 Hz, bypassed outside the selection.",
+  "outputs": ["live", "in_place", "new_track"],
+  "steps": [
+    {"op": "device.insert_owned", "device": "stock.filter_plus", "filter": "svf_bandpass"},
+    {"op": "parameter.automate", "from_hz": 30, "to_hz": 2000, "curve": "log_frequency"},
+    {"op": "device.scope_to_range", "outside": "bypassed"}
+  ]
+}

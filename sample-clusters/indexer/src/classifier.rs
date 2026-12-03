@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::UNIX_EPOCH;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -329,145 +329,295 @@ pub(crate) fn read_descriptors(path: &Path) -> Result<Vec<Value>> {
     Ok(result)
 }
 
+type Candidate = (String, i64, i64);
+
+fn store_results(
+    connection: &mut Connection,
+    engine: &Engine,
+    batch: &[Candidate],
+    data: Vec<Value>,
+) -> Result<usize> {
+    let requested: BTreeMap<_, _> = batch
+        .iter()
+        .map(|(p, s, m)| (path_key(p), (p.as_str(), *s, *m)))
+        .collect();
+    let mut returned = BTreeSet::new();
+    let transaction = connection.transaction()?;
+    for data in data {
+        let returned_path = data["filename"]
+            .as_str()
+            .ok_or("Analyzer result lacks a filename")?;
+        let &(path, size, modified) = requested
+            .get(&path_key(returned_path))
+            .ok_or("Analyzer returned an unexpected file")?;
+        if !returned.insert(path.to_owned()) {
+            return Err("Standalone analyzer returned a duplicate file".into());
+        }
+        let line = serde_json::to_string(&data)?;
+        let stamp = fs::metadata(path)?;
+        let nanos = i64::try_from(stamp.modified()?.duration_since(UNIX_EPOCH)?.as_nanos())?;
+        if stamp.len() != size as u64 || nanos != modified {
+            return Err("Audio changed during Standalone analyzer analysis; retry Rescan".into());
+        }
+        let parsed = prediction(&data)?;
+        let (category, form, note, features) = match parsed {
+            Some(p) => (
+                Some(p.category),
+                Some(p.form),
+                Some(p.note),
+                Some(p.features),
+            ),
+            None => (None, None, None, None),
+        };
+        transaction.execute("INSERT INTO audio_analysis(path,size,modified_ns,engine_key,payload,category,form,note,features)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(path) DO UPDATE SET
+                size=excluded.size,modified_ns=excluded.modified_ns,engine_key=excluded.engine_key,payload=excluded.payload,
+                category=excluded.category,form=excluded.form,note=excluded.note,features=excluded.features",
+                params![path,size,modified,engine.key,line,category,form,note,features])?;
+        if category.is_some() {
+            let rate = data["file_sample_rate_R"]
+                .as_u64()
+                .filter(|v| *v > 0 && *v <= 768000)
+                .ok_or("Invalid Standalone analyzer sample rate")?;
+            let channels = data["file_channel_count_R"]
+                .as_u64()
+                .filter(|v| *v > 0 && *v <= 256)
+                .ok_or("Invalid Standalone analyzer channels")?;
+            let seconds = data["file_length_R"]
+                .as_f64()
+                .ok_or("Missing Standalone analyzer duration")?;
+            transaction.execute(
+                "UPDATE files SET frames=coalesce(frames,?2),sample_rate=coalesce(sample_rate,?3),
+                    channels=coalesce(channels,?4),error=NULL WHERE path=?1",
+                params![path, (seconds * rate as f64).round() as i64, rate, channels],
+            )?;
+        }
+    }
+    transaction.commit()?;
+    Ok(returned.len())
+}
+
+fn run_job(
+    engine: &Engine,
+    batch: &[Candidate],
+    folder: &Path,
+    name: &str,
+    limit: std::time::Duration,
+) -> Result<(crate::analyzer_process::Outcome, Vec<Value>)> {
+    let paths = folder.join("paths.txt");
+    let results = folder.join(format!("{name}.sqlite"));
+    let mut file = fs::File::create(&paths)?;
+    for (path, _, _) in batch {
+        if path.contains(['\n', '\r']) {
+            return Err("Standalone analyzer file list cannot contain line breaks".into());
+        }
+        writeln!(file, "{path}")?;
+    }
+    drop(file);
+    let mut command = Command::new(&engine.executable);
+    command
+        .args(["--level", "high", "--jobs", "2", "--out"])
+        .arg(&results)
+        .arg("--paths-file")
+        .arg(&paths);
+    let outcome = crate::analyzer_process::run(&mut command, limit)?;
+    let data = if results.exists() {
+        match read_descriptors(&results) {
+            Ok(data) => data,
+            Err(_) if !outcome.success() => Vec::new(),
+            Err(error) => return Err(error),
+        }
+    } else {
+        Vec::new()
+    };
+    Ok((outcome, data))
+}
+
+fn progress(out: &mut impl Write, done: usize, total: usize, cached: usize) -> Result<()> {
+    writeln!(out, "PROGRESS\tNATIVE\t{done}\t{total}\tAUDIO\t{cached}")?;
+    out.flush()?;
+    Ok(())
+}
+
 pub fn analyze(connection: &mut Connection, out: &mut impl Write) -> Result<()> {
     let Some(engine) = engine()? else {
         return Ok(());
     };
+    writeln!(out, "PROGRESS\tRESTORE")?;
+    out.flush()?;
     let mut candidates = Vec::new();
+    let mut cached = 0;
     {
         let mut query = connection.prepare(
-            "SELECT f.path,f.size,f.modified_ns FROM files f
-            WHERE NOT EXISTS (SELECT 1 FROM audio_analysis a WHERE a.path=f.path AND a.size=f.size
-                AND a.modified_ns=f.modified_ns AND a.engine_key=?1) ORDER BY f.path",
+            "SELECT f.path,f.size,f.modified_ns,EXISTS (SELECT 1 FROM audio_analysis a
+                WHERE a.path=f.path AND a.size=f.size AND a.modified_ns=f.modified_ns AND a.engine_key=?1)
+             FROM files f ORDER BY f.path",
         )?;
         for row in query.query_map([&engine.key], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, i64>(2)?,
+                r.get::<_, bool>(3)?,
             ))
         })? {
-            let row = row?;
-            if eligible(&row.0) && Path::new(&row.0).is_file() {
-                candidates.push(row);
+            let (path, size, modified, valid) = row?;
+            crate::analysis_control::checkpoint()?;
+            if valid {
+                cached += 1;
+            } else if eligible(&path) && Path::new(&path).is_file() {
+                candidates.push((path, size, modified));
             }
         }
     }
+    let mut done = 0;
     if candidates.is_empty() {
+        writeln!(out, "PROGRESS\tCACHED\tAUDIO\t{cached}")?;
+        out.flush()?;
         return Ok(());
     }
-    let scratch = tempfile::tempdir()?;
-    let paths = scratch.path().join("paths.txt");
-    let results = scratch.path().join("results.sqlite");
-    let transaction = connection.transaction()?;
-    writeln!(out, "PROGRESS\tNATIVE\t0\t{}", candidates.len())?;
-    out.flush()?;
-    for (number, batch) in candidates.chunks(BATCH).enumerate() {
-        let mut file = fs::File::create(&paths)?;
-        for (path, _, _) in batch {
-            if path.contains(['\n', '\r']) {
-                return Err("Standalone analyzer file list cannot contain line breaks".into());
-            }
-            writeln!(file, "{path}")?;
-        }
-        drop(file);
-        let mut command = Command::new(&engine.executable);
-        if results.exists() {
-            fs::remove_file(&results)?;
-        }
-        command
-            .args(["--level", "high", "--jobs", "2", "--out"])
-            .arg(&results)
-            .arg("--paths-file")
-            .arg(&paths)
-            .stdout(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let result = command.output()?;
-        if !result.status.success() {
-            return Err(format!(
-                "Standalone analyzer analysis failed: {}",
-                String::from_utf8_lossy(&result.stderr)
-            )
-            .into());
-        }
-        let requested: BTreeMap<_, _> = batch
+    progress(out, done, candidates.len(), cached)?;
+    for batch in candidates.chunks(BATCH) {
+        crate::analysis_control::checkpoint()?;
+        let scratch = tempfile::tempdir()?;
+        let (outcome, data) = run_job(
+            &engine,
+            batch,
+            scratch.path(),
+            "batch",
+            crate::analyzer_process::BATCH_LIMIT,
+        )?;
+        let returned: BTreeSet<_> = data
             .iter()
-            .map(|(p, s, m)| (path_key(p), (p.as_str(), *s, *m)))
+            .filter_map(|d| d["filename"].as_str().map(path_key))
             .collect();
-        let mut returned = BTreeSet::new();
-        for data in read_descriptors(&results)? {
-            let returned_path = data["filename"]
-                .as_str()
-                .ok_or("Analyzer result lacks a filename")?;
-            let &(path, size, modified) = requested
-                .get(&path_key(returned_path))
-                .ok_or("Analyzer returned an unexpected file")?;
-            let line = serde_json::to_string(&data)?;
-            if !returned.insert(path.to_owned()) {
-                return Err("Standalone analyzer returned a duplicate file".into());
-            }
-            let stamp = fs::metadata(path)?;
-            let nanos = i64::try_from(stamp.modified()?.duration_since(UNIX_EPOCH)?.as_nanos())?;
-            if stamp.len() != size as u64 || nanos != modified {
-                return Err(
-                    "Audio changed during Standalone analyzer analysis; retry Rescan".into(),
-                );
-            }
-            let parsed = prediction(&data)?;
-            let (category, form, note, features) = match parsed {
-                Some(p) => (
-                    Some(p.category),
-                    Some(p.form),
-                    Some(p.note),
-                    Some(p.features),
-                ),
-                None => (None, None, None, None),
-            };
-            transaction.execute("INSERT INTO audio_analysis(path,size,modified_ns,engine_key,payload,category,form,note,features)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(path) DO UPDATE SET
-                size=excluded.size,modified_ns=excluded.modified_ns,engine_key=excluded.engine_key,payload=excluded.payload,
-                category=excluded.category,form=excluded.form,note=excluded.note,features=excluded.features",
-                params![path,size,modified,engine.key,line,category,form,note,features])?;
-            if category.is_some() {
-                let rate = data["file_sample_rate_R"]
-                    .as_u64()
-                    .filter(|v| *v > 0 && *v <= 768000)
-                    .ok_or("Invalid Standalone analyzer sample rate")?;
-                let channels = data["file_channel_count_R"]
-                    .as_u64()
-                    .filter(|v| *v > 0 && *v <= 256)
-                    .ok_or("Invalid Standalone analyzer channels")?;
-                let seconds = data["file_length_R"]
-                    .as_f64()
-                    .ok_or("Missing Standalone analyzer duration")?;
-                transaction.execute("UPDATE files SET frames=coalesce(frames,?2),sample_rate=coalesce(sample_rate,?3),
-                    channels=coalesce(channels,?4),error=NULL WHERE path=?1",
-                    params![path,(seconds*rate as f64).round() as i64,rate,channels])?;
-            }
-        }
-        if returned.len() != requested.len() {
+        if outcome.success() && returned.len() != batch.len() {
             return Err("Standalone analyzer analysis returned an incomplete batch".into());
         }
-        writeln!(
-            out,
-            "PROGRESS\tNATIVE\t{}\t{}",
-            ((number + 1) * BATCH).min(candidates.len()),
-            candidates.len()
-        )?;
-        out.flush()?;
+        // Validate and commit even a timed-out batch's completed rows before retrying gaps.
+        done += store_results(connection, &engine, batch, data)?;
+        progress(out, done, candidates.len(), cached)?;
+        if let Some(reason) = outcome.stopped {
+            return Err(reason.into());
+        }
+        crate::analysis_control::checkpoint()?;
+        if !outcome.success() {
+            eprintln!(
+                "Analyzer batch {}: {}; retrying unfinished files individually",
+                if outcome.timed_out() {
+                    "exceeded 60 seconds"
+                } else {
+                    "failed"
+                },
+                outcome.diagnostics
+            );
+        }
+        for (i, candidate) in batch
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !returned.contains(&path_key(&r.0)))
+        {
+            crate::analysis_control::checkpoint()?;
+            let single = std::slice::from_ref(candidate);
+            let (attempt, mut data) = run_job(
+                &engine,
+                single,
+                scratch.path(),
+                &format!("retry-{i}"),
+                crate::analyzer_process::FILE_LIMIT,
+            )?;
+            if attempt.success() && data.is_empty() {
+                return Err("Standalone analyzer omitted a retried file".into());
+            }
+            if data.is_empty() {
+                if let Some(reason) = attempt.stopped {
+                    return Err(reason.into());
+                }
+                let reason = if attempt.timed_out() {
+                    "error: analysis exceeded 15 seconds"
+                } else {
+                    "error: analyzer process failed"
+                };
+                eprintln!("{reason}: {}", candidate.0);
+                data.push(serde_json::json!({"filename":candidate.0,"status":reason}));
+            }
+            done += store_results(connection, &engine, single, data)?;
+            progress(out, done, candidates.len(), cached)?;
+            if let Some(reason) = attempt.stopped {
+                return Err(reason.into());
+            }
+        }
     }
-    transaction.execute("DELETE FROM audio_analysis WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.path=audio_analysis.path)",[])?;
-    transaction.commit()?;
+    connection.execute("DELETE FROM audio_analysis WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.path=audio_analysis.path)",[])?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completed_results_survive_a_later_failure_and_failed_audio_is_cached() {
+        let temporary = tempfile::tempdir().unwrap();
+        let mut db = crate::index::open(&temporary.path().join("index.sqlite")).unwrap();
+        let mut batch = Vec::new();
+        for i in 0..2 {
+            let file = temporary.path().join(format!("{i}.wav"));
+            fs::write(&file, b"fixture").unwrap();
+            let stamp = fs::metadata(&file).unwrap();
+            let modified = stamp
+                .modified()
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos() as i64;
+            let path = file.to_str().unwrap().to_owned();
+            db.execute(
+                "INSERT INTO files(path,size,modified_ns) VALUES(?1,?2,?3)",
+                params![path, stamp.len() as i64, modified],
+            )
+            .unwrap();
+            batch.push((path, stamp.len() as i64, modified));
+        }
+        let engine = Engine {
+            executable: PathBuf::new(),
+            key: "fixture-engine".into(),
+        };
+        let mut good = example();
+        good["filename"] = Value::from(batch[0].0.clone());
+        good["file_sample_rate_R"] = Value::from(44100);
+        good["file_channel_count_R"] = Value::from(1);
+        assert_eq!(
+            store_results(&mut db, &engine, &batch, vec![good]).unwrap(),
+            1
+        );
+        let mut bad = example();
+        bad["filename"] = Value::from(batch[1].0.clone());
+        bad["spectrum_features_VR"] = serde_json::json!([0.]);
+        assert!(store_results(&mut db, &engine, &batch, vec![bad]).is_err());
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM audio_analysis", [], |r| r
+                .get::<_, usize>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(pending(&db, &engine).unwrap(), 1);
+        let failed = serde_json::json!({"filename":batch[1].0,"status":"error: analysis exceeded 15 seconds"});
+        store_results(&mut db, &engine, &batch, vec![failed]).unwrap();
+        assert_eq!(pending(&db, &engine).unwrap(), 0);
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM audio_analysis WHERE category IS NULL",
+                [],
+                |r| r.get::<_, usize>(0)
+            )
+            .unwrap(),
+            1
+        );
+        drop(db);
+        let reopened = crate::index::open(&temporary.path().join("index.sqlite")).unwrap();
+        assert_eq!(pending(&reopened, &engine).unwrap(), 0);
+    }
 
     #[test]
     fn engine_revision_uses_content_not_install_location_or_timestamps() {

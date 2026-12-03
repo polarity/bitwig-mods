@@ -49,6 +49,7 @@ pub fn prefix(path: &Path) -> Result<(u32, Vec<f32>), Error> {
         let mut right = Vec::new();
         let mut copied: Vec<f32> = Vec::new();
         while let Some(packet) = format.next_packet()? {
+            crate::analysis_control::checkpoint_io()?;
             if packet.track_id != id {
                 continue;
             }
@@ -152,6 +153,7 @@ fn decode_source(source: Box<dyn MediaSource>, path: &Path) -> Result<Audio, Err
     let mut channels = 0;
     let mut analysis = None;
     while let Some(packet) = format.next_packet()? {
+        crate::analysis_control::checkpoint_io()?;
         if packet.track_id == id {
             let samples = decoder.decode(&packet)?;
             sample_rate = samples.spec().rate();

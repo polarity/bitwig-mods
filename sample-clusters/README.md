@@ -1,6 +1,7 @@
 # Sample Clusters
 
-Tester build dev.42 for Bitwig Studio 6.1.7 on Windows x64. Requires Patchbay
+Tester build dev.46 for Bitwig Studio 6.1.7 on Windows x64. Includes the
+pause/resume implementation first prepared as unbuilt dev.44. Requires Patchbay
 0.36.0-dev.17 with **Framework: Browser** 0.4.0-dev.1 and **Framework: Settings**.
 
 Sample Clusters indexes selected folders and shows the samples in Bitwig's
@@ -95,13 +96,71 @@ audio files it has found. During processing, the status shows completed and
 total files, a progress bar and an estimated time remaining based on the
 observed processing rate and remaining work. File size and cached entries
 affect the estimate. The status shows **Saving index…** during the commit.
+The two subsequent phases are named separately: **1/2 Audio analysis** and
+**2/2 Loop analysis (all categories)**. Each phase shows how many saved results it reuses.
+The remaining-time estimate applies only to the named phase; phase 1 explicitly
+states that loop analysis follows. A fully cached phase reports **complete**
+instead of appearing to start a new scan. Phase 2's additional runtime cannot
+be estimated reliably until phase 1 has identified its eligible loops.
+Dev.46 uses one shared loop pass for every category supported by the bundled
+model. It retains all 29 excerpt scores, including None, and excerpt descriptors.
+Later decision-rule updates reuse these scores without decoding or model runs.
+This does not guarantee recognition of every instrument; uncertain results stay
+Other. Existing positive drum decisions are reused. Older Other loop decisions
+need a one-time extraction upgrade because previous versions discarded the
+individual category scores. Completed full-file analysis remains cached.
+
 SQLite stores the folder list, file paths, timestamps, sizes, frame counts,
 channel counts, sample rates and acoustic descriptors in `library.sqlite`
-under Sample Clusters' Patchbay data folder. The acoustic scan and native analysis
-commit as separate transactions. The indexer skips symlinks and verified
+under Sample Clusters' Patchbay data folder. The acoustic scan commits separately;
+native analysis saves each validated batch. The indexer skips symlinks and verified
 AppleDouble metadata sidecars inside selected folders.
 The bundled analyzer also reads MP3, OGG, M4A and WMA through its own or
 Windows system codecs. It can recover audio the built-in decoder cannot read.
+
+Dev.43 limits an analyzer batch to 60 seconds. If it times out or crashes,
+completed results are saved and unfinished files are retried individually with
+a 15-second limit. A file that still fails keeps its identity and any usable
+acoustic data, but receives no invented native prediction. The status reports
+how many files have unavailable native analysis, and details are retained in
+the cache and mod log. These failures are cached for the same file/model revision
+instead of stalling every rescan. The transient pass also has a 60-second batch
+limit and retains incomplete-analysis reasons.
+
+Completed batches survive closing Bitwig. An interrupted unfinished batch may
+need repeating; the remainder resumes on the next opening. Dev.43 retains the
+public dev.42 analyzer/model bytes, so it does not invalidate completed results.
+
+### Pause and resume
+
+The scan control changes from **Rescan** to **Pause** while analysis is running.
+**Pausing…** remains visible until completed results are saved and the worker
+stops. The control then becomes **Resume**. A deliberate pause stays paused
+across browser reopenings and Bitwig restarts.
+
+After a Bitwig shutdown or crash, an interrupted run resumes automatically the
+next time Sample Clusters opens. Saved file results determine what remains;
+no offset into a possibly changed filename list is used. Unchanged audio/model
+revisions retain their results and explicit corrections. An unfinished batch
+may repeat, but completed batches are not analyzed again. Stage counters show
+the remaining work for the resumed stage.
+
+Folder discovery may repeat after interruption. Acoustic decoding now commits
+in chunks of up to 64 files, and native/transient results keep their existing
+batch checkpoints. Completed acoustic data is reused on the resumed scan.
+Before resuming a native stage, known file revisions are checked; a mismatch
+returns to folder scanning without discarding valid unchanged analysis.
+Use Rescan to discover files added since the last inventory.
+
+On Windows, workers monitor the owning Bitwig process and stop their analyzer
+when it exits, including after a crash. A shutdown hook requests interruption
+and provides a bounded cleanup fallback. A per-library OS lock prevents two
+new workers from scanning the same database simultaneously. No analyzer/model
+revision changes are involved in this feature.
+
+Pause, resume and host-exit recovery are checked with disposable processes and
+test databases. These checks do not start Bitwig or touch the installed library.
+Native browser acceptance remains a separate check after importing the tester.
 
 ## Find samples by sound
 

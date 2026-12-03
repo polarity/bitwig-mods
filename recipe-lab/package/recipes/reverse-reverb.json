@@ -1,0 +1,13 @@
+{
+  "schema": "recipe-lab/1",
+  "id": "polarity.reverse-reverb",
+  "name": "Reverse Reverb",
+  "description": "Capture the selected post-fader sound, render stock Reverb fully wet, analyze the complete tail, then reverse onto a new track before the source entrance.",
+  "outputs": ["new_track"],
+  "steps": [
+    {"op": "source.capture", "tap": "post_fader"},
+    {"op": "device.insert_owned", "device": "stock.reverb", "wet_percent": 100},
+    {"op": "audio.tail.analyze", "window_ms": 40, "hop_ms": 10, "rms_db": -60, "peak_db": -50, "hold_ms": 500, "margin_ms": 100, "max_tail_seconds": 30},
+    {"op": "audio.reverse_place", "anchor": "before_selection", "fade_ms": 5}
+  ]
+}

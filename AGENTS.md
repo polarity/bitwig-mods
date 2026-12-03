@@ -4,6 +4,7 @@ This repository develops Polarity's application mods for Bitwig Studio. Authors 
 
 | Task | Start here |
 | --- | --- |
+| Work on context-aware production recipes and their sidebar | [Recipe Lab](recipe-lab/README.md) for implementation and validation; [concept](docs/recipe-lab.md) for the full scope and FigCraft specification. |
 | Develop or change a mod | [Patchbay SDK guide](https://github.com/shaboogen-dev/Patchbay/blob/main/docs/sdk/README.md) for the mod kit and frameworks. Use [shaboogen-dev/Mods](https://github.com/shaboogen-dev/Mods) for working examples and package layout. |
 | Place a hook, read Bitwig's code, or build Inspector widgets the frameworks lack | [Mod development notes](docs/mod-development.md): pitfalls and working patterns found in this repository. |
 | Design or troubleshoot a native mod window | [Window layout and host checks](docs/mod-development.md#design-and-test-a-resizable-mod-window) for control grouping, spacing, resize behavior and package regressions. |

@@ -174,6 +174,23 @@ fn transient_pass_backfills_without_reanalysis_and_preserves_corrections() {
         "audio evidence must ignore contradictory filenames"
     );
     assert_eq!(rows[0].0.as_deref(), Some("DRUMS"));
+    let full: serde_json::Value = serde_json::from_str(&rows[0].1).unwrap();
+    assert_eq!(full["category_ids"].as_array().unwrap().len(), 29);
+    assert_eq!(
+        full["signatures"].as_array().unwrap().len(),
+        full["expected"].as_u64().unwrap() as usize
+    );
+    assert!(
+        full["signatures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row.as_array().unwrap().len() == 29)
+    );
+    assert_eq!(
+        full["descriptors"].as_array().unwrap().len(),
+        full["signatures"].as_array().unwrap().len()
+    );
     let after: Vec<String> = conn
         .prepare("SELECT payload FROM audio_analysis ORDER BY path")
         .unwrap()
@@ -183,6 +200,32 @@ fn transient_pass_backfills_without_reanalysis_and_preserves_corrections() {
         .unwrap();
     assert_eq!(before, after);
     assert!(!run(&db, "analyze", &engine, "").contains("PROGRESS\tNATIVE"));
+    // Classification changes consume retained signatures, never regenerate the excerpts.
+    conn.execute(
+        "UPDATE loop_decisions SET decision_revision='previous-rules',category='VOICE'",
+        [],
+    )
+    .unwrap();
+    let reevaluated = run(&db, "analyze", &engine, "");
+    assert!(reevaluated.contains("PROGRESS\tRECLASSIFY\t2"));
+    assert!(!reevaluated.contains("PROGRESS\tNATIVE"));
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM loop_decisions WHERE category='DRUMS'",
+            [],
+            |r| r.get::<_, usize>(0)
+        )
+        .unwrap(),
+        2
+    );
+    let retained: String = conn
+        .query_row(
+            "SELECT evidence FROM loop_analysis ORDER BY path LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(retained, rows[0].1);
     assert!(
         run(&db, "snapshot", &engine, "")
             .lines()
@@ -210,6 +253,28 @@ fn transient_pass_backfills_without_reanalysis_and_preserves_corrections() {
         .unwrap(),
         2
     );
+    // Preserve trusted legacy drums without requiring full signatures that were never saved.
+    conn.execute(
+        "UPDATE loop_analysis SET revision='transients-v1',evidence='{}',category='DRUMS'",
+        [],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM loop_decisions", []).unwrap();
+    assert!(!run(&db, "analyze", &engine, "").contains("PROGRESS\tNATIVE"));
+    assert!(
+        run(&db, "snapshot", &engine, "")
+            .lines()
+            .filter(|l| l.starts_with("POINT\t"))
+            .all(|l| l.split('\t').nth(11) == Some("DRUMS"))
+    );
+    conn.execute(
+        "UPDATE loop_analysis SET category=NULL WHERE path=?1",
+        [sample.to_str().unwrap()],
+    )
+    .unwrap();
+    let upgraded = run(&db, "analyze", &engine, "");
+    assert!(upgraded.contains("PROGRESS\tNATIVE\t0\t1\tLOOPS\t1"));
+    assert_eq!(conn.query_row("SELECT count(*) FROM loop_analysis WHERE revision='transients-v1' AND category='DRUMS'",[],|r|r.get::<_,usize>(0)).unwrap(),1);
 }
 
 #[test]
@@ -266,7 +331,11 @@ fn tonal_and_mixed_audio_are_not_promoted_by_rhythm_alone() {
         .unwrap();
     assert_eq!(rows.len(), 6);
     for (category, evidence) in rows {
-        assert_eq!(category, None, "{evidence}");
+        assert_ne!(
+            category.as_deref(),
+            Some("DRUMS"),
+            "Tonal dominance is not drum evidence: {evidence}"
+        );
         let detail: serde_json::Value = serde_json::from_str(&evidence).unwrap();
         assert!(detail["error"].is_null(), "{evidence}");
         assert!(

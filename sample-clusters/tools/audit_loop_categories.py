@@ -84,12 +84,18 @@ def main():
     second = subprocess.run([args.indexer,target,"analyze","map"],env=env,check=True,
                             capture_output=True,text=True)
     assert "PROGRESS\tNATIVE" not in second.stdout, "Unchanged analysis was not cached"
+    # Snapshot categories include current decisions and the cached full-file Bass projection.
+    projected = {}
+    for line in second.stdout.splitlines():
+        if line.startswith("POINT\t"):
+            fields = line.split("\t")
+            projected[bytes.fromhex(fields[1]).decode("utf-8")] = fields[11]
     results = []
     for path, category, detail in db.execute("SELECT path,category,evidence FROM loop_analysis ORDER BY path"):
         record = identities[path]
         payload = db.execute("SELECT payload FROM audio_analysis WHERE path=?",(path,)).fetchone()[0]
         assert hashlib.sha256(payload.encode()).hexdigest() == record["payload_sha256"]
-        results.append(dict(path=path,**record,predicted=category or "OTHER",evidence=json.loads(detail)))
+        results.append(dict(path=path,**record,predicted=projected[path],evidence=json.loads(detail)))
     assert len(results) == len(identities), "Not all candidates produced a cached decision"
     summary = dict(total=len(results), seconds=round(time.monotonic()-started,2),cache_reused=True,
                    native_payloads_unchanged=True, groups={})

@@ -1,0 +1,234 @@
+{
+  "schema": "recipe-lab/1",
+  "id": "polarity.rhythm",
+  "name": "Low Pass Rhythm",
+  "description": "SVF low-pass patterns repeat in quarter-note beats, bypassed outside the selection.",
+  "outputs": [
+    "live",
+    "in_place",
+    "new_track"
+  ],
+  "steps": [
+    {
+      "op": "device.insert_owned",
+      "device": "stock.filter_plus",
+      "filter": "svf_lowpass"
+    },
+    {
+      "op": "pattern.automate",
+      "patterns": [
+        {
+          "id": "eighth-pulse",
+          "name": "Eighth Pulse",
+          "period_beats": 0.5,
+          "steps": [
+            {
+              "beat": 0,
+              "hz": 5000,
+              "hold": false
+            },
+            {
+              "beat": 0.375,
+              "hz": 180,
+              "hold": true
+            }
+          ]
+        },
+        {
+          "id": "offbeat",
+          "name": "Offbeat",
+          "period_beats": 1,
+          "steps": [
+            {
+              "beat": 0,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 0.5,
+              "hz": 5000,
+              "hold": false
+            },
+            {
+              "beat": 0.875,
+              "hz": 180,
+              "hold": true
+            }
+          ]
+        },
+        {
+          "id": "two-bar-accent",
+          "name": "Two-Bar Accent",
+          "period_beats": 8,
+          "steps": [
+            {
+              "beat": 0.0,
+              "hz": 8000,
+              "hold": false
+            },
+            {
+              "beat": 0.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 0.5,
+              "hz": 2000,
+              "hold": false
+            },
+            {
+              "beat": 0.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 1.0,
+              "hz": 4000,
+              "hold": false
+            },
+            {
+              "beat": 1.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 1.5,
+              "hz": 2000,
+              "hold": false
+            },
+            {
+              "beat": 1.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 2.0,
+              "hz": 6000,
+              "hold": false
+            },
+            {
+              "beat": 2.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 2.5,
+              "hz": 2000,
+              "hold": false
+            },
+            {
+              "beat": 2.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 3.0,
+              "hz": 4000,
+              "hold": false
+            },
+            {
+              "beat": 3.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 3.5,
+              "hz": 2800,
+              "hold": false
+            },
+            {
+              "beat": 3.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 4.0,
+              "hz": 8000,
+              "hold": false
+            },
+            {
+              "beat": 4.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 4.5,
+              "hz": 2000,
+              "hold": false
+            },
+            {
+              "beat": 4.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 5.0,
+              "hz": 6000,
+              "hold": false
+            },
+            {
+              "beat": 5.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 5.5,
+              "hz": 2000,
+              "hold": false
+            },
+            {
+              "beat": 5.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 6.0,
+              "hz": 10000,
+              "hold": false
+            },
+            {
+              "beat": 6.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 6.5,
+              "hz": 3000,
+              "hold": false
+            },
+            {
+              "beat": 6.875,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 7.0,
+              "hz": 6000,
+              "hold": false
+            },
+            {
+              "beat": 7.375,
+              "hz": 180,
+              "hold": true
+            },
+            {
+              "beat": 7.5,
+              "hz": 4000,
+              "hold": false
+            },
+            {
+              "beat": 7.875,
+              "hz": 180,
+              "hold": true
+            }
+          ]
+        }
+      ],
+      "reset_hz": 20000
+    },
+    {
+      "op": "device.scope_to_range",
+      "outside": "bypassed"
+    }
+  ]
+}

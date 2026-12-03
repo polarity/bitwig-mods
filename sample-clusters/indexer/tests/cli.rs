@@ -402,8 +402,18 @@ fn rescans_edits_and_preserves_a_missing_root() {
     assert!(offline.contains("INDEX\t1\t0\t2\t0\t0"), "{offline}");
     let bad_config = run(&db, "configure", "0", &[&dir.path().join("unknown")]);
     assert!(!bad_config.status.success());
+    let unchanged = output(&db, "snapshot", "0", &[]);
+    assert!(
+        unchanged.contains("ANALYSIS_RUN\tidle\tidle"),
+        "invalid configuration must not start a resumable job"
+    );
     assert_eq!(
-        output(&db, "snapshot", "0", &[]),
+        unchanged
+            .lines()
+            .skip_while(|line| !line.starts_with("INDEX\t"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n",
         offline
             .lines()
             .skip_while(|line| !line.starts_with("INDEX\t"))

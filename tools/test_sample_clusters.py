@@ -15,7 +15,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     source = root / "sample-clusters/src/com/bitwig/mods/sampleclusters"
     models = ("Galaxy", "Sound", "SoundMap", "MapLayout", "Filters", "Pitch", "SampleFeedback",
-              "SampleFacts", "SampleColumns", "SamplePack", "SampleAudio")
+              "SampleFacts", "SampleColumns", "SamplePack", "SampleAudio", "ScanProgress")
     with tempfile.TemporaryDirectory(prefix="sample-clusters-contracts-") as temporary:
         classes = Path(temporary)
         tests = sorted((root / "sample-clusters/tests").glob("*.java"))

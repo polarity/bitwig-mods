@@ -98,6 +98,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     )?;
     crate::classifier::schema(&connection)?;
     crate::loop_categories::schema(&connection)?;
+    crate::analysis_control::schema(&connection)?;
     Ok(connection)
 }
 
@@ -218,6 +219,23 @@ pub struct Scan {
     pub skipped: usize,
 }
 
+/// A resumed native phase must not trust stored revisions after files changed on disk.
+/// Unchanged files retain every cached descriptor; discovery is needed only on a mismatch.
+pub fn revisions_changed(connection: &Connection) -> Result<bool> {
+    let mut query = connection.prepare("SELECT path,size,modified_ns FROM files ORDER BY path")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        crate::analysis_control::checkpoint()?;
+        let path: String = row.get(0)?;
+        let expected = (row.get::<_, i64>(1)?, row.get::<_, i64>(2)?);
+        match fs::metadata(path).and_then(|metadata| stamp(&metadata)) {
+            Ok(actual) if actual == expected => {}
+            _ => return Ok(true),
+        }
+    }
+    Ok(false)
+}
+
 // An I/O problem walking a folder makes its old membership safer than a partial listing.
 #[derive(Debug)]
 enum FolderError {
@@ -277,6 +295,7 @@ fn discover_folder(
         .map_err(|error| io::Error::other(error.to_string()))?
         .is_some();
     for entry in WalkDir::new(root).min_depth(1).follow_links(false) {
+        crate::analysis_control::checkpoint_io().map_err(FolderError::Progress)?;
         let entry = entry.map_err(io::Error::other)?;
         let path = entry.path();
         if !entry.file_type().is_file()
@@ -312,10 +331,14 @@ fn scan_folder(
     connection: &Connection,
     id: i64,
     candidates: &[Candidate],
+    reset_seen: bool,
+    finish_membership: bool,
     mut before_file: impl FnMut(u64) -> io::Result<()>,
 ) -> std::result::Result<Scan, FolderError> {
     let mut stats = Scan::default();
-    connection.execute("DELETE FROM seen", [])?;
+    if reset_seen {
+        connection.execute("DELETE FROM seen", [])?;
+    }
     let mut previous = connection.prepare(
         "SELECT size, modified_ns, (sound IS NOT NULL AND sample_form IS NOT NULL AND tonal IS NOT NULL)
          OR EXISTS (SELECT 1 FROM audio_analysis a WHERE a.path=files.path AND a.size=files.size AND a.modified_ns=files.modified_ns AND a.features IS NOT NULL)
@@ -325,6 +348,8 @@ fn scan_folder(
          FROM files WHERE path = ?1",
     )?;
     let mut remember = connection.prepare("INSERT OR IGNORE INTO seen VALUES (?1)")?;
+    let mut link =
+        connection.prepare("INSERT OR IGNORE INTO root_files(root_id,path) VALUES(?1,?2)")?;
     let mut store = connection.prepare(
         "INSERT INTO files (path, size, modified_ns, frames, sample_rate, channels, error, sound, sample_form, tonal)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -359,6 +384,7 @@ fn scan_folder(
                 }
             };
             let audio = audio::decode(file, path);
+            crate::analysis_control::checkpoint_io().map_err(FolderError::Progress)?;
             if stamp(&fs::metadata(path)?)? != stamp_before {
                 if old.is_some() {
                     remember.execute([key])?;
@@ -396,16 +422,15 @@ fn scan_folder(
             stats.read += 1;
         }
         remember.execute([key])?;
+        link.execute(params![id, key])?;
     }
-    connection.execute(
-        "INSERT OR IGNORE INTO root_files (root_id, path) SELECT ?1, path FROM seen",
-        [id],
-    )?;
-    connection.execute(
-        "DELETE FROM root_files WHERE root_id = ?1
+    if finish_membership {
+        connection.execute(
+            "DELETE FROM root_files WHERE root_id = ?1
            AND NOT EXISTS (SELECT 1 FROM seen WHERE seen.path = root_files.path)",
-        [id],
-    )?;
+            [id],
+        )?;
+    }
     Ok(stats)
 }
 
@@ -415,31 +440,34 @@ pub fn scan(
     out: &mut impl Write,
 ) -> Result<Scan> {
     let mut progress = Progress::new(out)?;
-    let mut tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if let Some(selected) = selected {
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         configure(&tx, selected)?;
+        tx.commit()?;
     }
-    tx.execute(
+    crate::analysis_control::running(connection, "scan")?;
+    connection.execute(
         "CREATE TEMP TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY) WITHOUT ROWID",
         [],
     )?;
     let mut inventory = Vec::new();
-    for (id, path, _) in roots(&tx)? {
-        match discover_folder(&tx, &path, &mut progress) {
-            Ok(candidates) => inventory.push((id, path, candidates)),
-            Err(FolderError::Io(error)) => mark_unavailable(&tx, id, &path, error)?,
+    for (id, path, _) in roots(connection)? {
+        crate::analysis_control::checkpoint()?;
+        match discover_folder(connection, &path, &mut progress) {
+            Ok(candidates) => {
+                connection.execute("UPDATE roots SET available=1 WHERE id=?1", [id])?;
+                inventory.push((id, path, candidates));
+            }
+            Err(FolderError::Io(error)) => mark_unavailable(connection, id, &path, error)?,
             Err(FolderError::Db(error)) => return Err(error.into()),
             Err(FolderError::Progress(error)) => return Err(error.into()),
         }
     }
-    let file_count: usize = inventory
-        .iter()
-        .map(|(_, _, candidates)| candidates.len())
-        .sum();
+    let file_count: usize = inventory.iter().map(|(_, _, c)| c.len()).sum();
     let work_total: u64 = inventory
         .iter()
-        .flat_map(|(_, _, candidates)| candidates)
-        .map(|candidate| candidate.work)
+        .flat_map(|(_, _, c)| c)
+        .map(|c| c.work)
         .sum();
     let mut done = 0;
     let mut work_done = 0;
@@ -447,48 +475,50 @@ pub fn scan(
     progress.processing(done, file_count, work_done, work_total)?;
     for (id, path, candidates) in inventory {
         let end = done + candidates.len();
-        let work_end = work_done
-            + candidates
-                .iter()
-                .map(|candidate| candidate.work)
-                .sum::<u64>();
-        let point = tx.savepoint()?;
-        match scan_folder(&point, id, &candidates, |work| {
-            if done != 0 {
-                progress.processing(done, file_count, work_done, work_total)?;
+        let work_end = work_done + candidates.iter().map(|c| c.work).sum::<u64>();
+        let batches = candidates.len().div_ceil(64).max(1);
+        for number in 0..batches {
+            crate::analysis_control::checkpoint()?;
+            let chunk = &candidates
+                [(number * 64).min(candidates.len())..((number + 1) * 64).min(candidates.len())];
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let scanned = scan_folder(&tx, id, chunk, number == 0, number + 1 == batches, |work| {
+                crate::analysis_control::checkpoint_io()?;
+                if done != 0 {
+                    progress.processing(done, file_count, work_done, work_total)?;
+                }
+                done += 1;
+                work_done += work;
+                Ok(())
+            });
+            match scanned {
+                Ok(stats) => {
+                    if number + 1 == batches {
+                        tx.execute("UPDATE roots SET available=1 WHERE id=?1", [id])?;
+                    }
+                    tx.commit()?;
+                    total.read += stats.read;
+                    total.reused += stats.reused;
+                    total.skipped += stats.skipped;
+                }
+                Err(FolderError::Io(error)) => {
+                    drop(tx);
+                    mark_unavailable(connection, id, &path, error)?;
+                    break;
+                }
+                Err(FolderError::Db(error)) => return Err(error.into()),
+                Err(FolderError::Progress(error)) => return Err(error.into()),
             }
-            done += 1;
-            work_done += work;
-            Ok(())
-        }) {
-            Ok(stats) => {
-                point.commit()?;
-                total.read += stats.read;
-                total.reused += stats.reused;
-                total.skipped += stats.skipped;
-                tx.execute(
-                    "UPDATE roots SET available = 1 WHERE id = ?1 AND available = 0",
-                    [id],
-                )?;
-            }
-            Err(FolderError::Io(error)) => {
-                point.finish()?;
-                mark_unavailable(&tx, id, &path, error)?;
-            }
-            Err(FolderError::Db(error)) => return Err(error.into()),
-            Err(FolderError::Progress(error)) => return Err(error.into()),
         }
         done = end;
         work_done = work_end;
     }
+    crate::analysis_control::checkpoint()?;
     if file_count != 0 {
         progress.processing(done, file_count, work_done, work_total)?;
     }
     progress.saving()?;
-    tx.execute(
-        "DELETE FROM files WHERE NOT EXISTS (SELECT 1 FROM root_files WHERE root_files.path = files.path)", [],
-    )?;
-    tx.commit()?;
+    connection.execute("DELETE FROM files WHERE NOT EXISTS (SELECT 1 FROM root_files WHERE root_files.path=files.path)",[])?;
     Ok(total)
 }
 
@@ -546,12 +576,22 @@ pub fn snapshot(
             "NONE"
         }
     )?;
+    let issues: usize = tx.query_row(
+        "SELECT count(*) FROM audio_analysis a JOIN files f
+        ON a.path=f.path AND a.size=f.size AND a.modified_ns=f.modified_ns
+        WHERE a.category IS NULL AND (a.engine_key=?1 OR ?1 IS NULL)",
+        [engine.as_ref().map(|e| e.key.as_str())],
+        |row| row.get(0),
+    )?;
+    writeln!(out, "ANALYSIS_ISSUES\t{issues}")?;
     if requested_page.is_none() {
         let mut points = tx.prepare(
             "SELECT f.path, f.frames, f.sample_rate, f.sound, coalesce(a.form,f.sample_form), coalesce(a.note,f.tonal),
                     coalesce(s.category, nullif(c.category, 'LOOP')),
                     coalesce(s.form, CASE WHEN s.path IS NULL AND c.category = 'LOOP' THEN 'LOOP' END),
-                    s.root, s.mode, coalesce(l.category,a.category), a.features, f.size, f.modified_ns, f.channels, a.payload
+                    s.root, s.mode,
+                    coalesce(d.category,CASE WHEN l.revision='transients-v1' AND l.category='DRUMS' THEN 'DRUMS' END,a.category),
+                    a.features, f.size, f.modified_ns, f.channels, a.payload
              FROM files f LEFT JOIN category_feedback c
                ON f.path = c.path AND f.size = c.size AND f.modified_ns = c.modified_ns
              LEFT JOIN sample_feedback s
@@ -559,12 +599,16 @@ pub fn snapshot(
              LEFT JOIN audio_analysis a ON f.path=a.path AND f.size=a.size AND f.modified_ns=a.modified_ns
                AND (a.engine_key=?1 OR ?1 IS NULL)
              LEFT JOIN loop_analysis l ON l.path=a.path AND l.size=a.size AND l.modified_ns=a.modified_ns
-               AND l.engine_key=a.engine_key AND l.revision=?2 AND a.form=2 AND a.category='OTHER'
+               AND l.engine_key=a.engine_key AND (l.revision=?2 OR l.revision='transients-v1') AND a.form=2 AND a.category='OTHER'
+             LEFT JOIN loop_decisions d ON d.path=l.path AND d.size=l.size AND d.modified_ns=l.modified_ns
+               AND d.engine_key=l.engine_key AND d.extraction_revision=l.revision
+               AND l.revision=?2 AND d.decision_revision=?3
              WHERE f.frames IS NOT NULL ORDER BY f.path",
         )?;
         let mut rows = points.query(params![
             engine.as_ref().map(|e| e.key.as_str()),
-            crate::loop_categories::VALID_REVISION
+            crate::loop_categories::VALID_REVISION,
+            crate::loop_categories::DECISION_REVISION
         ])?;
         while let Some(row) = rows.next()? {
             let path: String = row.get(0)?;

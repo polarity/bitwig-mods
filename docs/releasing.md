@@ -71,6 +71,13 @@ from each platform's installer. Dev.21 passed import, checksum and offline
 preparation on all three Bitwig 6.1.7 builds. See the
 [recorder setup and output](../production-logger/README.md) for the live workflow.
 
+### Recipe Lab
+
+Recipe Lab's initial Windows 6.1.7 development package builds with `--mod recipe-lab`
+and Patchbay 0.36.0-dev.17. Its build runs the packaged JSON/range-planning and WAV validation tests
+and isolated loader preparation. This does not establish sidebar or Sweep host
+acceptance; see [Recipe Lab validation](../recipe-lab/README.md#recipes-and-build-checks).
+
 ### Multi Bus EQ
 
 Build with `--mod multi-bus-eq`, the Windows Bitwig 6.1.4 SDK reference and
