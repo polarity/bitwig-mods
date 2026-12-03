@@ -8,6 +8,7 @@ import bitwig.obf.spA; // Arranger clip lane.
 import bitwig.obf.GRp; // Native selection contract.
 import bitwig.obf.hmr; // Explicit timeline range and selected lanes.
 import com.bitwig.flt.document.core.master.CmH;
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.ArrayList;
 
@@ -16,15 +17,19 @@ final class NativeSelection {
     record Source(CmH project, PiT track, RecipePlan.Span range, String kind, int clips) {
         String label() { return track.aH_(); }
     }
-    private CmH project;
-    private GRp observed;
+    // Weak: the last Arranger selection survives focus moving into the panel, but a closed
+    // project is not kept alive by a hidden or idle panel.
+    private WeakReference<CmH> cachedProject = new WeakReference<>(null);
+    private WeakReference<GRp> cachedSelection = new WeakReference<>(null);
 
     Source read(aCZ window) {
-        CmH current = window.cdX() instanceof CmH value ? value : null;
-        if (current != project) { project = current; observed = null; }
+        CmH project = window.cdX() instanceof CmH value ? value : null;
+        if (project != cachedProject.get()) { cachedProject = new WeakReference<>(project); cachedSelection = new WeakReference<>(null); }
         if (project == null) throw new IllegalArgumentException("Open a project first.");
         var context = window.ROS();
-        if (context != null && (context.unz() instanceof YLc || context.unz() instanceof hmr)) observed = context.unz();
+        if (context != null && (context.unz() instanceof YLc || context.unz() instanceof hmr) && context.unz() != cachedSelection.get())
+            cachedSelection = new WeakReference<>(context.unz());
+        GRp observed = cachedSelection.get();
         if (observed == null) throw new IllegalArgumentException("Select an Arranger clip or time range.");
         // Verify the source is this document's Arranger, never its Launcher or note editor.
         var arranger = project.PqZ().DYQ();

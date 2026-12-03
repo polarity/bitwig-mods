@@ -38,39 +38,66 @@ final class ReverseAudio {
     }
 
     static Report analyze(Path input, double expectedSeconds, double sourceSeconds, Settings settings) throws IOException {
-        var checked = WaveCheck.read(input, expectedSeconds);
+        var checked = WaveCheck.header(input, expectedSeconds);
         if (!Double.isFinite(sourceSeconds) || sourceSeconds <= 0 || sourceSeconds > 60 || expectedSeconds > 120.01
                 || Math.abs(expectedSeconds - sourceSeconds - settings.maxTailSeconds()) > .001)
             throw new IOException("Invalid declared source/tail horizon.");
         int frames = Math.toIntExact(checked.frames()), channels = checked.channels(), rate = checked.sampleRate();
-        var samples = new float[Math.multiplyExact(frames, channels)];
-        double[] peaks = new double[channels], energy = new double[channels];
-        try (var file = new RandomAccessFile(input.toFile(), "r")) {
-            file.seek(checked.dataOffset()); byte[] block = new byte[65536]; int index = 0;
-            while (index < samples.length) {
-                RecipeWorkers.checkInterrupted();
-                int count = Math.min(samples.length - index, block.length / 4); file.readFully(block, 0, count * 4);
-                var b = ByteBuffer.wrap(block, 0, count * 4).order(ByteOrder.LITTLE_ENDIAN);
-                for (int n = 0; n < count; n++, index++) {
-                    float value = b.getFloat(); samples[index] = value; int c = index % channels;
-                    peaks[c] = Math.max(peaks[c], Math.abs((double) value)); energy[c] += (double) value * value;
-                }
-            }
-        }
-        double[] rms = new double[channels]; boolean silent = true;
-        for (int c = 0; c < channels; c++) { rms[c] = Math.sqrt(energy[c] / frames); silent &= peaks[c] == 0; }
         int sourceEnd = (int) Math.ceil(sourceSeconds * rate);
         if (sourceEnd >= frames) throw new IOException("The WAV does not contain its declared tail horizon.");
         int window = (int) Math.ceil(settings.windowMs() * rate / 1000), hop = (int) Math.ceil(settings.hopMs() * rate / 1000);
+        // One streaming pass hashes the file, rejects non-finite samples and reduces the tail to
+        // hop-sized blocks. Each window is `whole` complete blocks plus the first `head` frames of
+        // the next block, so no sample array is held and windows are not re-summed sample by sample.
+        int whole = window / hop, head = window - whole * hop, blocks = (frames - sourceEnd + hop - 1) / hop;
+        double[][] blockEnergy = new double[channels][blocks + whole + 1], blockPeak = new double[channels][blocks + whole + 1];
+        double[][] headEnergy = new double[channels][blocks + whole + 1], headPeak = new double[channels][blocks + whole + 1];
+        double[] peaks = new double[channels], energy = new double[channels];
+        var digest = sha256();
+        try (var in = Files.newInputStream(input)) {
+            byte[] buffer = new byte[65536];
+            for (long left = checked.dataOffset(); left > 0;) {
+                int count = in.readNBytes(buffer, 0, (int) Math.min(left, buffer.length));
+                if (count == 0) throw new IOException("WAV changed during analysis.");
+                digest.update(buffer, 0, count); left -= count;
+            }
+            long samples = (long) frames * channels;
+            int frame = 0, channel = 0;
+            for (long index = 0; index < samples;) {
+                RecipeWorkers.checkInterrupted();
+                int count = (int) Math.min(samples - index, buffer.length / 4);
+                if (in.readNBytes(buffer, 0, count * 4) != count * 4) throw new IOException("WAV changed during analysis.");
+                digest.update(buffer, 0, count * 4);
+                var b = ByteBuffer.wrap(buffer, 0, count * 4).order(ByteOrder.LITTLE_ENDIAN);
+                for (int n = 0; n < count; n++, index++) {
+                    float value = b.getFloat();
+                    if (!Float.isFinite(value)) throw new IOException("Rendered WAV contains non-finite samples.");
+                    double magnitude = Math.abs((double) value), power = (double) value * value;
+                    peaks[channel] = Math.max(peaks[channel], magnitude); energy[channel] += power;
+                    if (frame >= sourceEnd) {
+                        int offset = frame - sourceEnd, block = offset / hop;
+                        blockEnergy[channel][block] += power; blockPeak[channel][block] = Math.max(blockPeak[channel][block], magnitude);
+                        if (offset - block * hop < head) {
+                            headEnergy[channel][block] += power; headPeak[channel][block] = Math.max(headPeak[channel][block], magnitude);
+                        }
+                    }
+                    if (++channel == channels) { channel = 0; frame++; }
+                }
+            }
+            for (int count; (count = in.read(buffer)) >= 0;) { RecipeWorkers.checkInterrupted(); digest.update(buffer, 0, count); }
+        }
+        double[] rms = new double[channels]; boolean silent = true;
+        for (int c = 0; c < channels; c++) { rms[c] = Math.sqrt(energy[c] / frames); silent &= peaks[c] == 0; }
         double rmsLimit = Math.pow(10, settings.rmsDb() / 20), peakLimit = Math.pow(10, settings.peakDb() / 20);
         long last = sourceEnd;
         // Include partial final windows and scan beyond every quiet gap, channel by channel.
-        for (int start = sourceEnd; start < frames; start += hop) {
-            if ((start - sourceEnd) / hop % 1024 == 0) RecipeWorkers.checkInterrupted();
-            int end = Math.min(frames, start + window); boolean active = false;
+        for (int k = 0; k < blocks; k++) {
+            if (k % 1024 == 0) RecipeWorkers.checkInterrupted();
+            int start = sourceEnd + k * hop, end = Math.min(frames, start + window); boolean active = false;
             for (int c = 0; c < channels; c++) {
                 double sum = 0, peak = 0;
-                for (int f = start; f < end; f++) { double value = samples[f * channels + c]; sum += value * value; peak = Math.max(peak, Math.abs(value)); }
+                for (int block = k; block < k + whole; block++) { sum += blockEnergy[c][block]; peak = Math.max(peak, blockPeak[c][block]); }
+                sum += headEnergy[c][k + whole]; peak = Math.max(peak, headPeak[c][k + whole]);
                 active |= Math.sqrt(sum / (end - start)) > rmsLimit || peak > peakLimit;
             }
             if (active) last = end;
@@ -79,7 +106,7 @@ final class ReverseAudio {
         boolean resolved = quiet >= Math.ceil(settings.holdMs() * rate / 1000);
         long kept = Math.min(frames, last + (long) Math.ceil(settings.marginMs() * rate / 1000));
         return new Report(silent ? "silent" : resolved ? "resolved" : "tail_limit", frames, rate, channels, sourceEnd,
-                last, quiet, silent ? 0 : kept, peaks, rms, settings, input, null, hash(input));
+                last, quiet, silent ? 0 : kept, peaks, rms, settings, input, null, java.util.HexFormat.of().formatHex(digest.digest()));
     }
 
     static Report reverse(Report report, Path output) throws IOException {
@@ -87,7 +114,8 @@ final class ReverseAudio {
         if (Files.exists(output) || report.input().toAbsolutePath().normalize().equals(output.toAbsolutePath().normalize()))
             throw new IOException("Derived output must have a new path.");
         if (!hash(report.input()).equals(report.inputHash())) throw new IOException("Working WAV identity changed after analysis.");
-        var checked = WaveCheck.read(report.input(), report.frames() / (double) report.rate());
+        // The matching hash proves these are the bytes analyze() already validated sample by sample.
+        var checked = WaveCheck.header(report.input(), report.frames() / (double) report.rate());
         int channels = report.channels(); long frames = report.keptFrames();
         if (checked.frames() != report.frames() || checked.channels() != channels || frames < 1 || frames > checked.frames())
             throw new IOException("Working WAV changed before preparation.");
@@ -119,14 +147,16 @@ final class ReverseAudio {
                 report.quietFrames(), frames, report.peaks(), report.rms(), report.settings(), report.input(), output, report.inputHash());
     }
     private static String hash(Path path) throws IOException {
-        try {
-            var digest = java.security.MessageDigest.getInstance("SHA-256");
-            try (var in = Files.newInputStream(path)) {
-                byte[] buffer = new byte[65536];
-                for (int count; (count = in.read(buffer)) >= 0;) { RecipeWorkers.checkInterrupted(); digest.update(buffer, 0, count); }
-            }
-            return java.util.HexFormat.of().formatHex(digest.digest());
-        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        var digest = sha256();
+        try (var in = Files.newInputStream(path)) {
+            byte[] buffer = new byte[65536];
+            for (int count; (count = in.read(buffer)) >= 0;) { RecipeWorkers.checkInterrupted(); digest.update(buffer, 0, count); }
+        }
+        return java.util.HexFormat.of().formatHex(digest.digest());
+    }
+    private static java.security.MessageDigest sha256() {
+        try { return java.security.MessageDigest.getInstance("SHA-256"); }
+        catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
     private static double db(double value) { return value == 0 ? Double.NEGATIVE_INFINITY : 20 * Math.log10(value); }
 }

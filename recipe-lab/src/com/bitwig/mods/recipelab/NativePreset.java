@@ -84,7 +84,9 @@ final class NativePreset {
                         CompletableFuture.delayedExecutor(30,TimeUnit.SECONDS),
                         () -> new IllegalStateException("Timed out loading preset; disabled container retained."));
                 var api = new com.bitwig.flt.document.api.document.ApiProject(source.project());
-                var chain = NativeFx.chain(api,root); var model=(k3K)((ApiObject)chain).getTarget();
+                k3K model;
+                // ApiProject registers a project listener; release it once the chain is resolved.
+                try { model=(k3K)((ApiObject)NativeFx.chain(api,root)).getTarget(); } finally { api.dispose(); }
                 var target = new DeviceChainInsertionPoint(model,0,null); var payload=new Rbf(checked.file().toFile());
                 var options=target.unz(payload); var insertion=options==null?null:target.beI(payload,options);
                 if(insertion==null) throw new IllegalStateException("Bitwig refused the preset; disabled container retained.");

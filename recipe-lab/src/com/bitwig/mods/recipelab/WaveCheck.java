@@ -10,6 +10,15 @@ import java.nio.file.Path;
 final class WaveCheck {
     record Result(long frames, int sampleRate, int channels, double peak, long dataOffset) {}
     static Result read(Path path, double expectedSeconds) throws IOException {
+        return scan(path, expectedSeconds, true);
+    }
+
+    /** Format and duration only; peak is NaN. For callers that scan the samples themselves. */
+    static Result header(Path path, double expectedSeconds) throws IOException {
+        return scan(path, expectedSeconds, false);
+    }
+
+    private static Result scan(Path path, double expectedSeconds, boolean samples) throws IOException {
         try (var file = new RandomAccessFile(path.toFile(), "r")) {
             if (file.length() < 44 || file.readInt() != 0x52494646) throw new IOException("Missing RIFF WAV header.");
             long riffBytes = Integer.toUnsignedLong(Integer.reverseBytes(file.readInt())) + 8;
@@ -38,6 +47,7 @@ final class WaveCheck {
             // Bitwig rounds its render buffers; the placed native clip retains exact musical bounds.
             if (!Double.isFinite(expectedSeconds) || expectedSeconds <= 0 || Math.abs(frames - expectedSeconds * rate) > 2048)
                 throw new IOException("Rendered WAV duration does not match the captured selection.");
+            if (!samples) return new Result(frames, rate, channels, Double.NaN, data);
             file.seek(data); double peak = 0;
             byte[] buffer = new byte[65536];
             for (long left = size; left > 0;) {

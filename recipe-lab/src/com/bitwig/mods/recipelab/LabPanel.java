@@ -100,7 +100,12 @@ final class LabPanel extends doV {
             }, this);
         });
     }
-    private void stopFrames() { if (frames != null) { frames.beI(); frames = null; } }
+    private void stopFrames() {
+        if (frames != null) { frames.beI(); frames = null; }
+        // A hidden panel must not keep a closed project reachable through its last source.
+        // The next visible frame reads the selection again immediately.
+        source = null; refreshed = 0;
+    }
     @Override public void iz_() { stopFrames(); super.iz_(); }
 
     private void refresh() {
