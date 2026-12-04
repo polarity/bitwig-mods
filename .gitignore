@@ -13,6 +13,7 @@
 *.tsv.gz
 *.sqlite
 *.sqlite-*
+*.DS_Store
 
 # mod dev folders: trial copies and javap dumps of Bitwig code; their source moves to src/ during cleanup
 /*/dev/
