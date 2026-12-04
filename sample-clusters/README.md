@@ -1,8 +1,18 @@
 # Sample Clusters
 
-Tester build dev.47 for Bitwig Studio 6.1.7 on Windows x64. Includes the
+Prerelease dev.47 for Bitwig Studio 6.1.7 on Windows x64. Includes the
 pause/resume implementation first prepared as unbuilt dev.44. Requires Patchbay
 0.36.0-dev.17 with **Framework: Browser** 0.4.0-dev.1 and **Framework: Settings**.
+
+[Download the mod ZIP](https://github.com/polarity/bitwig-mods/releases/download/sample-clusters-v0.1.0-dev.47/sample-clusters-0.1.0-dev.47.zip)
+or add `polarity/bitwig-mods` under **Sources → Mods** in Patchbay Launcher,
+refresh **Mods**, and install **Browser: Sample Clusters**. For manual import,
+keep the ZIP intact and use **Mods → Add Mod…** in Patchbay.
+
+This package includes Windows x64 native executables; macOS and Linux are not
+supported by this build. The first analysis can take a while for large libraries.
+Updating from earlier tester builds can require fresh analysis because the
+bundled analyzer bytes changed. Manual corrections are retained.
 
 Sample Clusters indexes selected folders and shows the samples in Bitwig's
 right-hand Browser panel. Click a point to preview it through Bitwig's cue

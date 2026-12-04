@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "mod": {
     "id": "sample-clusters",
-    "name": "Sample Clusters",
+    "name": "Browser: Sample Clusters",
     "area": "Browser",
     "version": "0.1.0-dev.47",
     "author": "polarity",
