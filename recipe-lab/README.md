@@ -9,6 +9,8 @@ for the tested package versions and remaining acceptance checks, and
 [the product contract](../docs/recipe-lab.md) for future recipes.
 
 Recipe Lab adds a native right side-panel tab using Patchbay's Panels framework.
+The tab uses Polarity's own Patch recipe icon: three connected modules for input,
+processing and result. The packaged monochrome SVG follows Bitwig's theme tint.
 The Arranger, transport and device editor in FigCraft are host context only.
 Open **Show Recipe Lab**, select an Arranger clip or a contiguous Time-tool range
 on one track, choose a recipe and an output mode, then press Go.

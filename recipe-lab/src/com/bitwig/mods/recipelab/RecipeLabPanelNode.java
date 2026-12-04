@@ -13,18 +13,18 @@ import bitwig.obf.dom; // Action descriptor.
 import bitwig.obf.dxR; // Button action binding.
 import bitwig.obf.emV; // Widget style.
 import bitwig.obf.zfc; // Bottom bar button color.
-import bml.api.Bml;
 import com.bitwig.base.geom.uXa;
 
 /** The native panel node, button and card for the recipe library. */
 final class RecipeLabPanelNode extends alO {
     static final String ID = "recipe_lab";
     static final String LABEL = "Recipe Lab";
-    private static final Bml.Mod MOD = Bml.mod("recipe-lab");
+    // The Panels framework registers manifest SVGs under this native icon name.
+    private static final String ICON = "bml-panel-icons/recipe-lab/lab_icon.svg";
 
     RecipeLabPanelNode() {
         BBg(ID); // Name used in the project's panel choice.
-        SQL = MOD.bitwigResource("lab_icon").substring("icons/".length());
+        SQL = ICON;
         af = LABEL;
         Bqk(false); // Visibility belongs to the tab group.
         I_();

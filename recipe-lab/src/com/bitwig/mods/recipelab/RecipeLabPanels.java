@@ -15,6 +15,9 @@ import bml.panels.Panels;
 /** Adds an independent tab to each window's side-panel group. */
 public final class RecipeLabPanels implements PanelProvider, LayoutPolicy {
     @Override public void declare(Panels panels) {
+        // Register the sidebar SVG with the framework's native icon loader.
+        panels.bitwigPanel(RecipeLabPanelNode.ID, RecipeLabPanelNode.LABEL, RecipeLabPanelNode.class)
+                .icon("lab_icon").scale(false);
         panels.policy(this, false);
     }
 
