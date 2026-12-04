@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,87 @@ WIDGET_CHILD_REMOVERS = {
     "6.1.3": ("Xzi", "(Ldvm;)V"),
     "6.1.7": ("neH", "(LdwF;)V"),
 }
+
+
+def deliver_package(staged, destination):
+    """Create the published file in its final directory so it inherits that directory's ACL."""
+    # On Windows, renaming from TemporaryDirectory preserves its private ACL.
+    # Copy only the bytes into a sibling file, then rename the completed copy.
+    copy = tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".package-", delete=False)
+    temporary = Path(copy.name)
+    try:
+        with copy, staged.open("rb") as source:
+            shutil.copyfileobj(source, copy)
+        temporary.rename(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def stage_sample_clusters(source, workspace, *, models=None):
+    """Build the Windows indexer and stage it with the Java mod and dependency notices."""
+    manifest = source / "indexer/Cargo.toml"
+    target = "x86_64-pc-windows-msvc"
+    target_dir = source / "indexer/target"
+    cargo = ["cargo", "--color", "never"]
+    subprocess.run([*cargo, "build", "--release", "--locked", "--manifest-path", str(manifest),
+                    "--target", target, "--target-dir", str(target_dir)], check=True)
+    staged = workspace / "sample-clusters"
+    staged.mkdir()
+    for name in ("README.md", "build.json", "mod.json"):
+        shutil.copy2(source / name, staged / name)
+    for name in ("src", "package"):
+        shutil.copytree(source / name, staged / name)
+    if (source / "docs").is_dir():
+        shutil.copytree(source / "docs", staged / "package/docs")
+    shutil.copytree(source / "native", staged / "package/native",
+                    ignore=shutil.ignore_patterns("target", "__pycache__"))
+    indexer = staged / "package/indexer"
+    indexer.mkdir()
+    shutil.copy2(target_dir / target / "release/sample-clusters-indexer.exe", indexer)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sample_clusters_analyzer", source / "native/build_analyzer.py")
+    analyzer_builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(analyzer_builder)
+    analyzer = analyzer_builder.stage(source / "native/target/analyzer",
+                                     build=os.environ.get("SAMPLE_CLUSTERS_AFEC_BUILD"), models=models)
+    shutil.copytree(analyzer, indexer / "analyzer")
+
+    metadata = json.loads(subprocess.check_output(
+        [*cargo, "metadata", "--locked", "--format-version", "1", "--manifest-path", str(manifest),
+         "--filter-platform", target], encoding="utf-8"
+    ))
+    graph = metadata["resolve"]
+    dependencies = {node["id"]: node["deps"] for node in graph["nodes"]}
+    visited = {graph["root"]}
+    pending = [graph["root"]]
+    while pending:
+        for dependency in dependencies[pending.pop()]:
+            package_id = dependency["pkg"]
+            if package_id not in visited and any(edge["kind"] is None for edge in dependency["dep_kinds"]):
+                visited.add(package_id)
+                pending.append(package_id)
+    notices = indexer / "licenses"
+    notices.mkdir()
+    lines = ["Rust indexer dependencies. License and notice files are grouped by crate.", ""]
+    for package in sorted(metadata["packages"], key=lambda item: (item["name"], item["version"])):
+        if package["id"] not in visited or package["id"] == graph["root"]:
+            continue
+        name, version = package["name"], package["version"]
+        lines.append(f"{name} {version} | {package['license']} | https://crates.io/crates/{name}/{version}")
+        source_dir = Path(package["manifest_path"]).parent
+        texts = [file for file in source_dir.iterdir()
+                 if file.is_file() and file.name.upper().startswith(("LICENSE", "COPYING", "NOTICE"))]
+        if package["license_file"]:
+            texts.append(source_dir / package["license_file"])
+        if texts:
+            dest = notices / f"{name}-{version}"
+            dest.mkdir()
+            for file in set(texts):
+                shutil.copy2(file, dest / file.name)
+    lines.extend(["", "Bundled SQLite is in the public domain.",
+                  "https://sqlite.org/copyright.html"])
+    (notices / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return staged
 
 
 def preflight(mod, bitwig_version, package, *, jdk_bin=None, bitwig_bin=None, modkit_jar=None, compile_jar=None, patchbay_release=None):
@@ -74,6 +156,8 @@ def main():
     for option in ("patchbay-source", "patchbay-release", "bitwig-bin", "jdk-bin"):
         parser.add_argument("--" + option, required=True, type=Path)
     parser.add_argument("--out", type=Path, default=Path("dist"))
+    parser.add_argument("--sample-clusters-models", type=Path,
+                        help="Explicit local model inputs for a private Sample Clusters experiment; default: public AFEC models")
     parser.add_argument("--verification-runtime", type=Path,
                         help="A Bitwig jre folder for offline preparation when --bitwig-bin has no jre next to it")
     parser.add_argument("--dependency-package", type=Path, action="append", default=[],
@@ -81,7 +165,8 @@ def main():
     parser.add_argument(
         "--mod", choices=(*PIANO_ROLL_MODS, "repitch-transpose", "popup-live-preview", "note-intervals", "chord-tools",
                           "shape-amounts", "external-audio-editor", "lock-states", "scalpel-stems",
-                          "agent-bridge", "production-logger", "multi-bus-eq", "dettato-audio-to-midi")
+                          "agent-bridge", "production-logger", "multi-bus-eq", "dettato-audio-to-midi",
+                          "sample-clusters")
     )
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
@@ -134,6 +219,8 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="polarity-mods-") as tmp:
         workspace = Path(tmp)
+        staged_sample_clusters = stage_sample_clusters(repo / "sample-clusters", workspace,
+                                                      models=args.sample_clusters_models) if "sample-clusters" in mods else None
         (workspace / "workspace.json").write_text(
             json.dumps({"mods": str(repo), "bitwig_jars": {reference_build: str(bitwig)}}), encoding="utf-8"
         )
@@ -153,6 +240,8 @@ def main():
         def source_dir(mod_id):
             if mod_id in external:
                 return workspace / "external" / mod_id
+            if mod_id == "sample-clusters" and staged_sample_clusters is not None:
+                return staged_sample_clusters
             return mod_dir(mod_id)
 
         def read_release_member(path, name):
@@ -196,7 +285,7 @@ def main():
                       + ", ".join(mod for mod in packages if mod != "lock-states"), flush=True)
 
             for package in packages.values():
-                (staging / package.name).rename(package)
+                deliver_package(staging / package.name, package)
                 print(f"READY {package}")
     return 0
 

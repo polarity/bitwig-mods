@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "sample-clusters",
+    "name": "Browser: Sample Clusters",
+    "area": "Browser",
+    "version": "0.1.0-dev.47",
+    "author": "polarity",
+    "description": "Explore audio on a map or configurable list, audition samples and generate Drum Machine and Sampler starter packs.",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.7",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "requires": [
+    { "id": "browser-framework", "min_version": "0.4.0-dev.1" },
+    { "id": "preferences-composition-framework", "min_version": "1.0.0" }
+  ],
+  "resources": {
+    "readme": { "kind": "file", "path": "README.md", "media_type": "text/markdown" },
+    "demo": { "kind": "directory", "path": "demo" },
+    "indexer": { "kind": "file", "path": "indexer/sample-clusters-indexer.exe" },
+    "analyzer": { "kind": "directory", "path": "indexer/analyzer" },
+    "database": { "kind": "file", "path": "library.sqlite", "persistence": "created" }
+  },
+  "registrations": [
+    { "id": "browser", "consumer": "browser-framework", "descriptor": "browser.properties", "jar": "helper.jar" }
+  ]
+}
