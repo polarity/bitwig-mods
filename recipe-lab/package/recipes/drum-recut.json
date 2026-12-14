@@ -1,0 +1,233 @@
+{
+  "schema": "recipe-lab/1",
+  "id": "polarity.recut",
+  "name": "Drum Recut",
+  "description": "Reorder captured audio on a quarter-beat grid, with repeats, rests and optional reverse. Complete four-beat cycles; 3 ms boundary fades.",
+  "outputs": [
+    "in_place",
+    "new_track"
+  ],
+  "steps": [
+    {
+      "op": "audio.recut",
+      "grid_beats": 0.25,
+      "fade_ms": 3,
+      "patterns": [
+        {
+          "id": "broken",
+          "name": "Broken Beat",
+          "slices": [
+            {
+              "source": 0,
+              "reverse": false
+            },
+            {
+              "source": 1,
+              "reverse": false
+            },
+            {
+              "source": 6,
+              "reverse": false
+            },
+            {
+              "source": 7,
+              "reverse": false
+            },
+            {
+              "source": 4,
+              "reverse": false
+            },
+            {
+              "source": 5,
+              "reverse": false
+            },
+            {
+              "source": 2,
+              "reverse": false
+            },
+            {
+              "source": 3,
+              "reverse": false
+            },
+            {
+              "source": 8,
+              "reverse": false
+            },
+            {
+              "source": 9,
+              "reverse": false
+            },
+            {
+              "source": 14,
+              "reverse": false
+            },
+            {
+              "source": 15,
+              "reverse": false
+            },
+            {
+              "source": 12,
+              "reverse": false
+            },
+            {
+              "source": 13,
+              "reverse": false
+            },
+            {
+              "source": 10,
+              "reverse": false
+            },
+            {
+              "source": 11,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "id": "stutter",
+          "name": "Stutter & Rest",
+          "slices": [
+            {
+              "source": 0,
+              "reverse": false
+            },
+            {
+              "source": 1,
+              "reverse": false
+            },
+            {
+              "source": 2,
+              "reverse": false
+            },
+            {
+              "source": -1,
+              "reverse": false
+            },
+            {
+              "source": 4,
+              "reverse": false
+            },
+            {
+              "source": 5,
+              "reverse": false
+            },
+            {
+              "source": 4,
+              "reverse": false
+            },
+            {
+              "source": 5,
+              "reverse": false
+            },
+            {
+              "source": 8,
+              "reverse": false
+            },
+            {
+              "source": 9,
+              "reverse": false
+            },
+            {
+              "source": 10,
+              "reverse": false
+            },
+            {
+              "source": -1,
+              "reverse": false
+            },
+            {
+              "source": 12,
+              "reverse": false
+            },
+            {
+              "source": 12,
+              "reverse": false
+            },
+            {
+              "source": 14,
+              "reverse": false
+            },
+            {
+              "source": 15,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "id": "reverse-fill",
+          "name": "Reverse Fill",
+          "slices": [
+            {
+              "source": 0,
+              "reverse": false
+            },
+            {
+              "source": 1,
+              "reverse": false
+            },
+            {
+              "source": 2,
+              "reverse": false
+            },
+            {
+              "source": 3,
+              "reverse": false
+            },
+            {
+              "source": 4,
+              "reverse": false
+            },
+            {
+              "source": 5,
+              "reverse": false
+            },
+            {
+              "source": 6,
+              "reverse": false
+            },
+            {
+              "source": 7,
+              "reverse": false
+            },
+            {
+              "source": 8,
+              "reverse": false
+            },
+            {
+              "source": 9,
+              "reverse": false
+            },
+            {
+              "source": 8,
+              "reverse": false
+            },
+            {
+              "source": 9,
+              "reverse": false
+            },
+            {
+              "source": 12,
+              "reverse": true
+            },
+            {
+              "source": 13,
+              "reverse": true
+            },
+            {
+              "source": 14,
+              "reverse": true
+            },
+            {
+              "source": 15,
+              "reverse": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "audio.place",
+      "placement": "selection"
+    }
+  ]
+}

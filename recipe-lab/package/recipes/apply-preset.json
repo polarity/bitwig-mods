@@ -1,0 +1,11 @@
+{
+  "schema": "recipe-lab/1",
+  "id": "polarity.preset",
+  "name": "Apply Preset",
+  "description": "Scope a local nested native FX preset to the selection.",
+  "outputs": ["live", "in_place", "new_track"],
+  "steps": [
+    {"op": "preset.load_owned", "preset": "$parameters.preset", "accepts": "audio_fx", "preserve_nested": true},
+    {"op": "device.scope_to_range", "outside": "bypassed"}
+  ]
+}

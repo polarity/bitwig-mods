@@ -105,6 +105,10 @@ def stage_sample_clusters(source, workspace, *, models=None):
 
 
 def preflight(mod, bitwig_version, package, *, jdk_bin=None, bitwig_bin=None, modkit_jar=None, compile_jar=None, patchbay_release=None):
+    if mod == "recipe-lab":
+        from test_recipe_lab import run_tests
+        run_tests(jdk_bin, bitwig_bin, package)
+        print("PREFLIGHT_OK recipe-lab: packaged JSON contract and musical-range planning", flush=True)
     if mod == "multi-bus-eq":
         from test_multi_bus_eq import run_tests
         run_tests(jdk_bin, bitwig_bin, package)
@@ -166,7 +170,7 @@ def main():
         "--mod", choices=(*PIANO_ROLL_MODS, "repitch-transpose", "popup-live-preview", "note-intervals", "chord-tools",
                           "shape-amounts", "external-audio-editor", "lock-states", "scalpel-stems",
                           "agent-bridge", "production-logger", "multi-bus-eq", "dettato-audio-to-midi",
-                          "sample-clusters")
+                          "sample-clusters", "recipe-lab")
     )
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent

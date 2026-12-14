@@ -1,0 +1,20 @@
+{
+  "schema": "recipe-lab/1",
+  "id": "polarity.random",
+  "name": "Random FX Cuts",
+  "description": "Seeded, bounded native effect cuts on a musical grid.",
+  "outputs": ["live", "in_place", "new_track"],
+  "steps": [
+    {
+      "op": "fx.seeded_schedule",
+      "grid_beats": 0.5,
+      "variations": [
+        {"id": "seed-42", "name": "Seed 42", "seed": 42},
+        {"id": "seed-73", "name": "Seed 73", "seed": 73}
+      ],
+      "pool": ["filter", "reverb", "chorus", "bitcrusher", "flanger"],
+      "tail_policy": "trim"
+    },
+    {"op": "device.scope_to_range", "outside": "bypassed"}
+  ]
+}
