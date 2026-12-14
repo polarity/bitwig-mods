@@ -1,7 +1,14 @@
 # Development notes
 
-Status: verified findings from Recipe Lab development. See
+Status: verified findings from mod development. See
 [Recipe Lab validation](recipe-lab-validation.md) for complete host checks.
+
+## Dettato disappears from the audio clip menu — 2026-12-14
+
+- On Windows Bitwig 6.1.10 with Patchbay 0.36.0-dev.17, Dettato dev.3 failed in the menu visibility predicate. BitwigStudio.log reported `NoSuchFieldException: dhd.iMb` during `ClipConversion` initialization.
+- Patchbay remapped the 6.1.7 class but could not translate a field name passed as a string to `findVarHandle`. In [ClipConversion.java](../dettato-audio-to-midi/src/com/bitwig/mods/dettato/ClipConversion.java), dev.4 writes `pending.iMb` directly after rollback so Patchbay can translate the reference and grant access.
+- Offline import and preparation passed on Windows 6.1.7 and 6.1.10 using the 6.1.10 runtime and icons. On 6.1.10, check the prepared helper with `javap -p -c` for `putfield dhd.pHP:Z` and the replacement class for `public boolean pHP`. Both checks and class initialization passed. Menu visibility and rollback still need a live test.
+- [Agent Bridge dev.72](../agent-bridge/src/com/bitwig/mods/agentbridge/PendingUndo.java) and [Recipe Lab dev.25](../recipe-lab/src/com/bitwig/mods/recipelab/PendingUndo.java) had the same reflective lookup in their predecessors. Both now use the direct field write. Each passed 6.1.7 preparation and Recipe Lab passed its packaged tests. On 6.1.10, all three ZIPs prepared together with five dependencies. Both PendingUndo classes and ClipConversion initialized successfully and emitted the same mapped field write. Native rollback remains untested in the host.
 
 ## Native module parameter list loses stream types — 2026-12-03
 

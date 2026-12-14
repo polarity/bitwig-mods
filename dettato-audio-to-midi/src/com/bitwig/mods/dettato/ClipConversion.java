@@ -8,7 +8,6 @@ import bitwig.obf.PiT; // mixer track
 import bitwig.obf.ZSE; // selection with a list of items
 import bitwig.obf.bju; // view selection
 import bitwig.obf.c1N; // native instrument note
-import bitwig.obf.dhb; // pending undo step
 import bitwig.obf.eOj; // a selection wrapper around an Arranger clip
 import bitwig.obf.fmW; // standalone Arranger audio export entry
 import bitwig.obf.rll; // render options
@@ -21,14 +20,11 @@ import com.bitwig.flt.document.core.master.CmH;
 import com.bitwig.flt.document.core.master.dEy;
 import com.bitwig.flt.document.core.master.sJU;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 final class ClipConversion {
-    private static final VarHandle UNDO_EMPTY = undoEmptyFlag();
     private final DyF clip;
     private final PiT track;
     private final CmH document;
@@ -129,7 +125,8 @@ final class ClipConversion {
                         pending.BCC();
                         history.jTs();
                     }
-                    UNDO_EMPTY.set(pending, true);
+                    // Use a field reference so Patchbay remaps the empty flag on other builds.
+                    pending.iMb = true;
                     throw failure;
                 }
             });
@@ -140,15 +137,6 @@ final class ClipConversion {
             throw new IllegalStateException("Bitwig could not insert the note clips", failure);
         } finally {
             undo.Gef();
-        }
-    }
-
-    private static VarHandle undoEmptyFlag() {
-        try {
-            return MethodHandles.privateLookupIn(dhb.class, MethodHandles.lookup())
-                .findVarHandle(dhb.class, "iMb", boolean.class);
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Bitwig's pending Undo step is incompatible", failure);
         }
     }
 

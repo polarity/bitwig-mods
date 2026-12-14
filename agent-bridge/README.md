@@ -1,6 +1,6 @@
 # Project: Agent Bridge
 
-Tester build **0.1.0-dev.71** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
+Tester build **0.1.0-dev.72** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
 **0.36.0-dev.17**. The mod connects a local CLI and MCP clients to the active
 Bitwig project through the native document model.
 

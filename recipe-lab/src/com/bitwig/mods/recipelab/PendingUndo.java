@@ -3,13 +3,8 @@ package com.bitwig.mods.recipelab;
 import bitwig.obf.dgR; // native document undo manager
 import bitwig.obf.dhb; // one native undo step
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
-
 /** Cancels changes still in Bitwig's in-memory undo step. */
 final class PendingUndo {
-    private static final VarHandle EMPTY = emptyFlag();
-
     private final dgR manager;
     private final dhb step;
 
@@ -27,16 +22,7 @@ final class PendingUndo {
         }
         // Bitwig's inverse path clears the changes but leaves its "has ever changed"
         // flag set. Reset it before closing the group so Undo and Redo stay intact.
-        EMPTY.set(step, true);
-    }
-
-    private static VarHandle emptyFlag() {
-        try {
-            return MethodHandles.privateLookupIn(dhb.class, MethodHandles.lookup())
-                    .findVarHandle(dhb.class, "iMb", boolean.class);
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Bitwig's pending Undo step is incompatible.", failure);
-        }
+        // A direct field reference lets Patchbay remap the flag across Bitwig builds.
+        step.iMb = true;
     }
 }
-
