@@ -286,8 +286,39 @@ final class Galaxy {
         return anchor + direction * Math.min(limit, span * .49);
     }
 
-    static Point indexed(Path file, double seconds) {
-        return indexed(file, seconds, null, null, null);
+    // Only the bundled examples use this overload. Real library rows supply their own
+    // descriptors, including explicit unknowns. Read the small demo table once per package.
+    private static Path demoDirectory;
+    private static Map<Path, Point> demoPoints = Map.of();
+
+    static synchronized Point indexed(Path file, double seconds) {
+        Path directory = file.getParent();
+        if (directory != null && directory.endsWith("demo") && !directory.equals(demoDirectory)) {
+            demoPoints = readDemo(directory);
+            demoDirectory = directory;
+        }
+        Point demo = demoPoints.get(file);
+        return demo != null ? demo : indexed(file, seconds, null, null, null);
+    }
+
+    private static Map<Path, Point> readDemo(Path directory) {
+        var entries = new ArrayList<Point>();
+        try {
+            for (String line : java.nio.file.Files.readAllLines(directory.resolve("analysis.tsv"))) {
+                String[] row = line.split("\t", -1);
+                if (row.length != 6) throw new IllegalArgumentException("Invalid demo descriptor");
+                SampleFacts facts = SampleFacts.decode(row[5]);
+                Double length = facts.get("length");
+                if (length == null || row[4].isEmpty()) throw new IllegalArgumentException("Incomplete demo descriptor");
+                entries.add(indexed(directory.resolve(row[0]), length,
+                        Sound.decodeNative(row[4]), Form.decode(row[1]), Pitch.decode(row[2]),
+                        Kind.valueOf(row[3])).withFacts(facts));
+            }
+        } catch (java.io.IOException | IllegalArgumentException failure) {
+            // An older package may have only WAV files. Keep those playable.
+            return Map.of();
+        }
+        return analyzed(entries).byFile;
     }
 
     static Point indexed(Path file, double seconds, Sound sound, Form form, Pitch pitch) {

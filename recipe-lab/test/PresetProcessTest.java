@@ -15,7 +15,7 @@ public final class PresetProcessTest {
     }
     static String response(String path){return PresetProcess.PREFIX+Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8));}
     static List<String> command(String mode,Path pid,Path selected) {
-        return List.of(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-cp",System.getProperty("java.class.path"),
+        return List.of(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),"-cp",System.getProperty("java.class.path"),
                 PresetProcessTest.class.getName(),"child",mode,pid.toString(),PresetProcess.argument(selected));
     }
     static void stopped(Path pid) throws Exception {

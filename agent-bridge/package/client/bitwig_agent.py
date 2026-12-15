@@ -26,7 +26,13 @@ def endpoint_path(override):
         return Path(override)
     if path := os.environ.get("BITWIG_AGENT_ENDPOINT"):
         return Path(path)
-    return Path(os.environ["LOCALAPPDATA"]) / "BML/mods/agent-bridge/endpoint.json"
+    if sys.platform == "darwin":
+        settings = Path.home() / "Library/Application Support/BML"
+    elif sys.platform == "win32":
+        settings = Path(os.environ["LOCALAPPDATA"]) / "BML"
+    else:
+        settings = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bml"
+    return settings / "mods/agent-bridge/endpoint.json"
 
 
 def read_markdown(path, *, required=False):

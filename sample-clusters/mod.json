@@ -4,7 +4,7 @@
     "id": "sample-clusters",
     "name": "Browser: Sample Clusters",
     "area": "Browser",
-    "version": "0.1.0-dev.47",
+    "version": "0.1.0-dev.48",
     "author": "polarity",
     "description": "Explore audio on a map or configurable list, audition samples and generate Drum Machine and Sampler starter packs.",
     "documentation": "readme"

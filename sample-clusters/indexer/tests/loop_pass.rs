@@ -1,3 +1,4 @@
+mod common;
 use rusqlite::Connection;
 use std::{
     fs,
@@ -53,7 +54,7 @@ fn run(db: &Path, command: &str, engine: &str, input: &str) -> String {
 
 #[test]
 fn cached_bass_snapshot_preserves_native_and_transient_caches_and_corrections() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir();
     let root = temp.path().join("Samples");
     fs::create_dir(&root).unwrap();
     for name in ["Kick.wav", "Pad.wav"] {
@@ -133,7 +134,7 @@ fn cached_bass_snapshot_preserves_native_and_transient_caches_and_corrections() 
 #[ignore = "requires SAMPLE_CLUSTERS_TEST_ANALYZER"]
 fn transient_pass_backfills_without_reanalysis_and_preserves_corrections() {
     let engine = std::env::var("SAMPLE_CLUSTERS_TEST_ANALYZER").unwrap();
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir();
     let root = temp.path().join("Bass Pad F# Minor");
     fs::create_dir(&root).unwrap();
     let wave = sequence();
@@ -281,7 +282,7 @@ fn transient_pass_backfills_without_reanalysis_and_preserves_corrections() {
 #[ignore = "requires SAMPLE_CLUSTERS_TEST_ANALYZER"]
 fn tonal_and_mixed_audio_are_not_promoted_by_rhythm_alone() {
     let engine = std::env::var("SAMPLE_CLUSTERS_TEST_ANALYZER").unwrap();
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir();
     let root = temp.path().join("Samples");
     fs::create_dir(&root).unwrap();
     let drums = sequence();

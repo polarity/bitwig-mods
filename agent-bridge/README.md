@@ -1,6 +1,6 @@
 # Project: Agent Bridge
 
-Tester build **0.1.0-dev.73** built against Bitwig Studio **6.1.7 on Windows x64** and Patchbay
+Prerelease **0.1.0-dev.74** built against Bitwig Studio **6.1.7 on Windows x64** and Patchbay
 **0.36.0-dev.17**. The mod connects a local CLI and MCP clients to the active
 Bitwig project through the native document model.
 
@@ -19,10 +19,11 @@ verification and remaining work.
 ~~~text
 Set up the installed Patchbay Agent Bridge for Bitwig Studio as a local MCP
 server named bitwig-agent-bridge. Bitwig is running through Patchbay on this
-Windows machine. Please do the setup for the agent I am using.
+machine. Please do the setup for the agent I am using.
 
 Find agent-bridge/client/bitwig_agent.py and its sibling tools.json in the
 Patchbay Launcher installs under %LOCALAPPDATA%\PatchbayLauncher\installs,
+on macOS under ~/Library/Application Support/PatchbayLauncher/installs,
 or in my Patchbay installation. If needed, extract the client folder from
 the same Agent Bridge release ZIP into a persistent user folder. Use Python
 3.10 or newer and register the script's mcp subcommand as a stdio server.
@@ -67,8 +68,13 @@ When upgrading, replace the mod and the extracted client together, then start
 a new Bitwig and MCP client session to pick up the new tools.
 
 The bridge listens on an ephemeral loopback port. The client reads
-`%LOCALAPPDATA%\BML\mods\agent-bridge\endpoint.json`, which contains this
+the following file for this
 session's port and connection token. Leave that file in your user settings.
+
+- macOS — `~/Library/Application Support/BML/mods/agent-bridge/endpoint.json`
+- Windows — `%LOCALAPPDATA%\BML\mods\agent-bridge\endpoint.json`
+- Linux — `${XDG_CONFIG_HOME:-~/.config}/bml/mods/agent-bridge/endpoint.json`
+
 For portable Patchbay, point `--endpoint` or `BITWIG_AGENT_ENDPOINT` at
 `config\mods\agent-bridge\endpoint.json` under the portable install.
 

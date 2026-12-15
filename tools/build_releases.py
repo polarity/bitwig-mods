@@ -37,7 +37,7 @@ def deliver_package(staged, destination):
         temporary.unlink(missing_ok=True)
 
 
-def stage_sample_clusters(source, workspace, *, models=None):
+def stage_sample_clusters(source, workspace, *, models=None, macos=None):
     """Build the Windows indexer and stage it with the Java mod and dependency notices."""
     manifest = source / "indexer/Cargo.toml"
     target = "x86_64-pc-windows-msvc"
@@ -66,8 +66,39 @@ def stage_sample_clusters(source, workspace, *, models=None):
                                      build=os.environ.get("SAMPLE_CLUSTERS_AFEC_BUILD"), models=models)
     shutil.copytree(analyzer, indexer / "analyzer")
 
+    if macos:
+        add_macos_indexer(indexer, macos)
+    indexer_notices(manifest, target, indexer)
+    return staged
+
+
+def add_macos_indexer(indexer, macos):
+    """Share the exact same public AFEC source and models between both binaries."""
+    analyzer = indexer / "analyzer"
+    native = macos / "analyzer"
+    metadata = json.loads((native / "provenance.json").read_text(encoding="utf-8"))
+    if metadata["target"] != "aarch64-apple-darwin" or metadata["models"] != "afec-public":
+        raise ValueError("Expected the public Apple Silicon analyzer")
+    for name in ("Models/OneShot-vs-Loops.model", "Models/OneShot-Categories.model"):
+        if hashlib.sha256((analyzer / name).read_bytes()).hexdigest() != metadata["files"][name]:
+            raise ValueError(f"Different AFEC model: {name}")
+    for name in ("afec-source.tar.gz", "afec.patch"):
+        if (native / name).read_bytes() != (analyzer / name).read_bytes():
+            raise ValueError(f"Different AFEC source: {name}")
+    binary = native / "sample-clusters-analyzer"
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != metadata["files"][binary.name]:
+        raise ValueError("Incorrect macOS analyzer digest")
+    shutil.copy2(macos / "sample-clusters-indexer", indexer)
+    shutil.copytree(macos / "licenses", indexer / "licenses-macos")
+    shutil.copy2(binary, analyzer)
+    shutil.copy2(native / "provenance.json", analyzer / "provenance-macos.json")
+    shutil.copy2(native / "build_macos.py", analyzer)
+
+
+def indexer_notices(manifest, target, indexer):
+    """Collect licenses for the dependencies built for this specific Rust target."""
     metadata = json.loads(subprocess.check_output(
-        [*cargo, "metadata", "--locked", "--format-version", "1", "--manifest-path", str(manifest),
+        ["cargo", "--color", "never", "metadata", "--locked", "--format-version", "1", "--manifest-path", str(manifest),
          "--filter-platform", target], encoding="utf-8"
     ))
     graph = metadata["resolve"]
@@ -101,7 +132,6 @@ def stage_sample_clusters(source, workspace, *, models=None):
     lines.extend(["", "Bundled SQLite is in the public domain.",
                   "https://sqlite.org/copyright.html"])
     (notices / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return staged
 
 
 def preflight(mod, bitwig_version, package, *, jdk_bin=None, bitwig_bin=None, modkit_jar=None, compile_jar=None, patchbay_release=None):
@@ -160,7 +190,10 @@ def main():
     for option in ("patchbay-source", "patchbay-release", "bitwig-bin", "jdk-bin"):
         parser.add_argument("--" + option, required=True, type=Path)
     parser.add_argument("--out", type=Path, default=Path("dist"))
-    parser.add_argument("--sample-clusters-models", type=Path,
+    native_options = parser.add_mutually_exclusive_group()
+    native_options.add_argument("--sample-clusters-macos", type=Path,
+                                help="Also bundle the Apple Silicon directory produced by native/build_macos.py")
+    native_options.add_argument("--sample-clusters-models", type=Path,
                         help="Explicit local model inputs for a private Sample Clusters experiment; default: public AFEC models")
     parser.add_argument("--verification-runtime", type=Path,
                         help="A Bitwig jre folder for offline preparation when --bitwig-bin has no jre next to it")
@@ -224,7 +257,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="polarity-mods-") as tmp:
         workspace = Path(tmp)
         staged_sample_clusters = stage_sample_clusters(repo / "sample-clusters", workspace,
-                                                      models=args.sample_clusters_models) if "sample-clusters" in mods else None
+                                                      models=args.sample_clusters_models, macos=args.sample_clusters_macos) if "sample-clusters" in mods else None
         (workspace / "workspace.json").write_text(
             json.dumps({"mods": str(repo), "bitwig_jars": {reference_build: str(bitwig)}}), encoding="utf-8"
         )

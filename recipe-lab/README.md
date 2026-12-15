@@ -1,6 +1,6 @@
 # Recipe Lab
 
-Status: Development implementation for Windows Bitwig Studio 6.1.7. Sweep and Low Pass Rhythm
+Prerelease dev.26 targets Windows Bitwig Studio 6.1.7 and adds macOS preset picker support. Sweep and Low Pass Rhythm
 support Live, In Place and New Track. Reverse Reverb supports New Track only;
 Drum Recut supports In Place and New Track. Random FX Cuts and Apply Preset
 support all three modes, within the limits below.

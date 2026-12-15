@@ -1,3 +1,4 @@
+mod common;
 use rusqlite::Connection;
 use std::fs;
 use std::io::Write;
@@ -19,7 +20,7 @@ fn extended_wave(canonical: &[u8], extra: usize) -> Vec<u8> {
 
 #[test]
 fn extended_pcm_and_float_headers_preserve_audio_and_retry_cached_failures() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     let mut float = KICK[..44].to_vec();
@@ -73,7 +74,7 @@ fn extended_pcm_and_float_headers_preserve_audio_and_retry_cached_failures() {
 
 #[test]
 fn extended_wave_fallback_rejects_truncation_and_inconsistent_format() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     let mut truncated = extended_wave(KICK, 4);
@@ -93,7 +94,7 @@ fn extended_wave_fallback_rejects_truncation_and_inconsistent_format() {
 
 #[test]
 fn decodes_aiff_through_its_last_packet() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("AIFF");
     fs::create_dir(&root).unwrap();
     let pcm = &KICK[44..];
@@ -175,7 +176,7 @@ fn native_engine_ignores_names_and_reuses_versioned_cache() {
         .expect("Set SAMPLE_CLUSTERS_TEST_ANALYZER to the standalone analyzer");
     let crawler = analyzer.as_str();
     assert!(Path::new(crawler).is_file());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("D Phrygian Päds 循 Loops");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("Snare F#3 Minor.wav"), KICK).unwrap();
@@ -243,7 +244,7 @@ fn native_engine_ignores_names_and_reuses_versioned_cache() {
 
 #[test]
 fn persists_category_feedback_for_unchanged_audio() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     let sample = root.join("Dünne Bass.wav");
@@ -291,7 +292,7 @@ fn persists_category_feedback_for_unchanged_audio() {
 
 #[test]
 fn persists_independent_sample_feedback_and_can_restore_auto() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("Kick.wav"), KICK).unwrap();
@@ -343,7 +344,7 @@ fn persists_independent_sample_feedback_and_can_restore_auto() {
 
 #[test]
 fn feedback_without_listing_saves_and_prints_only_the_acknowledgement() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("Kick.wav"), KICK).unwrap();
@@ -400,7 +401,7 @@ fn output(db: &Path, command: &str, page: &str, folders: &[&Path]) -> String {
 
 #[test]
 fn rescans_edits_and_preserves_a_missing_root() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Sample Packs");
     let nested = root.join("Töne");
     fs::create_dir_all(&nested).unwrap();
@@ -473,7 +474,7 @@ fn rescans_edits_and_preserves_a_missing_root() {
 
 #[test]
 fn pages_a_consistent_snapshot_during_a_write() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     for index in 0..97 {
@@ -510,7 +511,7 @@ fn pages_a_consistent_snapshot_during_a_write() {
 
 #[test]
 fn upgrades_version_one_and_backfills_features_once() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("Kick.wav"), KICK).unwrap();
@@ -549,7 +550,7 @@ fn upgrades_version_one_and_backfills_features_once() {
 
 #[test]
 fn separates_repeated_attacks_from_single_hits_with_the_same_length() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     let wave = |beats: &[usize], sustained: bool| {
@@ -611,7 +612,7 @@ fn separates_repeated_attacks_from_single_hits_with_the_same_length() {
 
 #[test]
 fn upgrades_type_index_and_separates_notes_from_modal_keys() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir();
     let root = dir.path().join("Samples");
     fs::create_dir(&root).unwrap();
     let write = |name: &str, phrase: &[(i32, f32)]| {

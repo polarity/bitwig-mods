@@ -1,16 +1,18 @@
 # Sample Clusters
 
-Prerelease dev.47 for Bitwig Studio 6.1.7 on Windows x64. Includes the
-pause/resume implementation first prepared as unbuilt dev.44. Requires Patchbay
+Prerelease dev.48 for Windows x64 and Apple Silicon. Built against Bitwig Studio
+6.1.7 on Windows and tested on macOS with Bitwig Studio 6.1.10. Requires Patchbay
 0.36.0-dev.17 with **Framework: Browser** 0.4.0-dev.1 and **Framework: Settings**.
 
-[Download the mod ZIP](https://github.com/polarity/bitwig-mods/releases/download/sample-clusters-v0.1.0-dev.47/sample-clusters-0.1.0-dev.47.zip)
+[Download the mod ZIP](https://github.com/polarity/bitwig-mods/releases/download/sample-clusters-v0.1.0-dev.48/sample-clusters-0.1.0-dev.48.zip)
 or add `polarity/bitwig-mods` under **Sources → Mods** in Patchbay Launcher,
 refresh **Mods**, and install **Browser: Sample Clusters**. For manual import,
 keep the ZIP intact and use **Mods → Add Mod…** in Patchbay.
 
-This package includes Windows x64 native executables; macOS and Linux are not
-supported by this build. The first analysis can take a while for large libraries.
+The same ZIP includes both [native builds](native/README.md#apple-silicon-build).
+The 20 bundled examples include analysis data so the map works on first launch.
+Select **Settings → Mods → Browser → Browser view → Sample Clusters**.
+Choose **Standard** to switch back. The first analysis can take a while for large libraries.
 Updating from earlier tester builds can require fresh analysis because the
 bundled analyzer bytes changed. Manual corrections are retained.
 
@@ -92,7 +94,9 @@ anchors, checks and host-validation scope.
    The overview shows a sparse selection of the full index. Every visible point
    can be auditioned and dragged into the project. Scroll to zoom around the
    pointer and reveal more samples. Right-drag anywhere on the map to pan.
-   **Fit** restores the overview. With no folders selected, the map uses demo sounds.
+   **Fit** restores the overview. With no folders selected, the map uses the 20 bundled demo sounds.
+   Their measured audio features are included, so the map works before the first scan.
+   Nearby dots can overlap at overview scale. Zoom in to separate them.
 4. Use **Rescan** after adding, changing or removing files on disk.
    An unchanged analyzed file keeps its metadata when its size and timestamp match.
    An unavailable folder keeps its previous results and shows a warning.
@@ -325,6 +329,13 @@ supply additional tonal metadata where available.
   in the superseded classifier and the initial WAV compatibility fix.
 
 ## Build and scope
+
+When changing the demo WAVs or the analyzer, regenerate the bundled measurements
+from the repository root with `python3 sample-clusters/tools/analyze_demo.py /path/to/sample-clusters-indexer`.
+Use the public analyzer and its adjacent models. The script runs against an isolated
+database and keeps relative filenames and audio descriptors in `package/demo/analysis.tsv`.
+Run `tools/test_sample_clusters.py` with `--jdk-bin` and `--package` to check the
+demo positions both in the source tree and in the finished ZIP.
 
 Use the [local release builder](../docs/releasing.md#local-build) with
 `--mod sample-clusters`, stock Windows Bitwig 6.1.7 and the framework versions

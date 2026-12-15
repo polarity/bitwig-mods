@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "mod": {
-    "id": "recipe-lab", "name": "Project: Recipe Lab", "version": "0.1.0-dev.25",
+    "id": "recipe-lab", "name": "Project: Recipe Lab", "version": "0.1.0-dev.26",
     "author": "Polarity", "description": "Context-aware production recipes in a native side-panel tab.",
     "area": "Project", "documentation": "readme"
   },

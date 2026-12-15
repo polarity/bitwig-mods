@@ -1,15 +1,39 @@
 # Standalone audio analyzer
 
-Status: Implemented Windows x64 backend. Derived from the public Sononym 1.0
+Native targets include Windows x64 and macOS on Apple Silicon. Derived from the public Sononym 1.0
 ancestor, AFEC, with corrected FFT normalization. It is not a byte-identical
 reconstruction of Sononym 1.6.15. See
 `../docs/sononym-engine.md` for measured differences.
 
-The mod runs our source-built `sample-clusters-analyzer.exe`, with adjacent
-models and the MSVC OpenMP runtime. It does not discover or execute an installed
+The mod runs the bundled analyzer with adjacent models. Windows uses
+`sample-clusters-analyzer.exe` and MSVC OpenMP. macOS uses the extensionless
+`sample-clusters-analyzer` with system frameworks. It does not discover or execute an installed
 Sononym application. There are no filename-derived classification features.
 
-## Source and build
+## Apple Silicon build
+
+Run these commands from the repository root with native Rust, Apple Command
+Line Tools, Python 3.9+, CMake and Ninja. Use the original public dev.47 ZIP.
+The build checks its SHA-256, extracts the pinned source, patch and models,
+and downloads the Mac libraries from AFEC at the same commit. It verifies
+each library against its Git LFS pointer before linking. Allow several GB
+of scratch space. The output directory must be new.
+
+```sh
+python3 sample-clusters/native/build_macos.py /path/to/sample-clusters-0.1.0-dev.47.zip dist/mac-indexer
+SAMPLE_CLUSTERS_TEST_ANALYZER="$PWD/dist/mac-indexer/analyzer/sample-clusters-analyzer" \
+  cargo test --locked --manifest-path sample-clusters/indexer/Cargo.toml -- --include-ignored
+```
+
+Pass the complete output directory to the Windows reference builder with
+`--mod sample-clusters --sample-clusters-macos /path/to/mac-indexer`.
+It combines both native targets with one set of public models and source.
+The macOS build explicitly includes the portable FFT wrapper, which AFEC's
+source glob would otherwise skip because its filename starts with Win.
+The Patchbay importer drops execute permissions. The mod restores owner
+execute permission for both programs on first use.
+
+## Windows source and build
 
 Upstream: https://github.com/emuell/AFEC
 

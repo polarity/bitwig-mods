@@ -108,7 +108,11 @@ pub fn engine() -> Result<Option<Engine>> {
         None => std::env::current_exe()?
             .parent()
             .ok_or("Missing indexer directory")?
-            .join("analyzer/sample-clusters-analyzer.exe"),
+            .join("analyzer")
+            .join(format!(
+                "sample-clusters-analyzer{}",
+                std::env::consts::EXE_SUFFIX
+            )),
     };
     if !executable.is_file() {
         if std::env::var_os("SAMPLE_CLUSTERS_ANALYZER").is_some() {

@@ -71,7 +71,9 @@ final class SampleLibrary {
 
     SampleLibrary(Bml.Mod mod) {
         this.mod = mod;
-        indexer = mod.resource("indexer");
+        Path packaged = mod.resource("indexer");
+        indexer = System.getProperty("os.name", "").startsWith("Mac")
+                ? packaged.resolveSibling("sample-clusters-indexer") : packaged;
         database = mod.resource("database");
         dialogJar = mod.resource("demo").resolveSibling("helper.jar");
         Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().name("sample-clusters-shutdown").unstarted(this::shutdown));
@@ -212,7 +214,19 @@ final class SampleLibrary {
         for (var listener : List.copyOf(listeners)) listener.accept(next);
     }
 
+    private static void ensureExecutable(Path file) throws IOException {
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || (!Files.isExecutable(file) && !file.toFile().setExecutable(true, true))) {
+            throw new IOException("Cannot execute " + file);
+        }
+    }
+
     private Result index(String command, List<String> input) throws Exception {
+        // Patchbay's ZIP importer does not preserve Unix executable bits.
+        if (System.getProperty("os.name", "").startsWith("Mac")) {
+            ensureExecutable(indexer);
+            ensureExecutable(mod.resource("analyzer").resolve("sample-clusters-analyzer"));
+        }
         var builder = new ProcessBuilder(indexer.toString(), database.toString(), command, "map");
         boolean work = Set.of("scan", "configure", "analyze", "resume").contains(command);
         if (work) {
