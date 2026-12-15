@@ -9,8 +9,6 @@ import com.bitwig.flt.document.core.master.Qgw;
 import com.bitwig.flt.document.core.master.device.sgH;
 
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -141,7 +139,6 @@ final class NativePresetFiles {
     }
 
     private static final class WriteTask extends a3u {
-        private static final VarHandle FAILURE = failureField();
         private final Path staged;
         private final Path target;
         private final String projectId;
@@ -163,7 +160,9 @@ final class NativePresetFiles {
         @Override public void Gef() {
             // The native completion shows a dialog on error. Report the task's result to MCP instead.
             try {
-                if (FAILURE.get(this) instanceof Exception failure) throw failure;
+                // Reference the declaring class so Patchbay can open and remap the private field.
+                Exception failure = ((a3u) this).Bqk;
+                if (failure != null) throw failure;
                 var saved = inspect(staged);
                 Files.move(staged, target); // the final publish must also reject an existing target
                 saved.put("path", target.toString());
@@ -178,15 +177,6 @@ final class NativePresetFiles {
                 result.completeExceptionally(error("preset_save_failed", "Bitwig could not save the preset.", failure));
             } finally {
                 clean(staged);
-            }
-        }
-
-        private static VarHandle failureField() {
-            try {
-                return MethodHandles.privateLookupIn(a3u.class, MethodHandles.lookup())
-                        .findVarHandle(a3u.class, "Bqk", Exception.class);
-            } catch (ReflectiveOperationException failure) {
-                throw new IllegalStateException("Bitwig's preset writer is incompatible.", failure);
             }
         }
     }

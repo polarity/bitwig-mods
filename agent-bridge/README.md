@@ -1,6 +1,6 @@
 # Project: Agent Bridge
 
-Tester build **0.1.0-dev.72** for Bitwig Studio **6.1.7 on Windows x64** and Patchbay
+Tester build **0.1.0-dev.73** built against Bitwig Studio **6.1.7 on Windows x64** and Patchbay
 **0.36.0-dev.17**. The mod connects a local CLI and MCP clients to the active
 Bitwig project through the native document model.
 
@@ -1295,6 +1295,25 @@ selected project's document thread. Agent clients share the schemas packaged
 with the CLI in `client/tools.json`.
 
 ## Validation
+
+### Undo and preset compatibility
+
+On Windows x64 with Patchbay 0.36.0-dev.17, dev.72 and dev.73 passed offline
+preparation for 6.1.7 and 6.1.10. On 6.1.10 both passed live MIDI clip and
+Poly Grid edits, Undo, Redo and rollback. Use dev.73 for native preset saving
+on 6.1.10. It also passed the preset write and readback check.
+
+Run [live_smoke.py](test/live_smoke.py) with the packaged client, the running
+bridge endpoint and an existing output directory.
+
+```powershell
+python agent-bridge/test/live_smoke.py --client $agent --endpoint $endpoint --out $out --undo-only
+```
+
+The test undoes a clip insertion, fails the second insertion in a batch,
+then redoes the original step by ID. It repeats the history check with a
+Grid move followed by a conflicting module insertion. It leaves a unique
+`.bwpreset` in the output directory and closes its test tab on success.
 
 ### Drum Machine and Sampler smoke test
 

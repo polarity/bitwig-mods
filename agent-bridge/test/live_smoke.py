@@ -5713,6 +5713,63 @@ def test_hosted_project_copy(rpc, base, out, name, plugin_name, parameter_name, 
     print(f"HOSTED_PROJECT_COPY_OK {plugin_name} {parameter_name} survived immediate copy and reopen", flush=True)
 
 
+def test_pending_undo(rpc, base, out, name):
+    def history():
+        return rpc("project_history_get", **base)
+
+    def undo():
+        step = history()["undo"]["id"]
+        rpc("project_undo", **base, expected_step_id=step)
+        assert history()["redo"]["id"] == step
+        return step
+
+    track = rpc("track_add", **base, kind="instrument", name="Undo probe")["id"]
+    owner = dict(base, track_id=track)
+    clip = dict(track_id=track, name="Probe", start_beat=0, length_beats=4,
+                notes=[dict(key=60, start_beat=0, length_beats=1)])
+    rpc("clip_add_notes", **base, **clip)
+    step = undo()
+    assert rpc("clips_list", **owner)["total"] == 0
+    before = history()
+    # Only the second insertion overlaps. The first must be rolled back without consuming Redo.
+    insert = dict(tool="clip_add_notes", arguments=clip)
+    rpc("project_edit_batch", **base, operations=[insert, insert], error="Operation 1 (clip_add_notes):")
+    assert rpc("clips_list", **owner)["total"] == 0
+    assert history() == before
+    rpc("project_redo", **base, expected_step_id=step)
+    restored, = rpc("clips_list", **owner)["items"]
+    note, = rpc("clip_get", **owner, clip_id=restored["id"])["events"]
+    assert note["key"] == 60
+    print("CLIP_BATCH_ROLLBACK_OK", flush=True)
+
+    catalog = rpc("grid_module_catalog", query="Sine")["items"]
+    sine = next(item["module_uuid"] for item in catalog if item["name"] == "Sine")
+    patch = rpc("grid_create", **owner, device_type="poly", empty=True,
+                operations=[dict(op="add_module", ref="$osc", module_uuid=sine, x=0, y=0)])
+    locator = dict(owner, device_id=patch["device_id"])
+    move = dict(op="move_module", module_id=patch["module_ids"]["$osc"], x=5, y=2)
+    original = rpc("grid_get", **locator)
+    rpc("grid_edit", **locator, operations=[move])
+    changed = rpc("grid_get", **locator)
+    assert changed["modules"][0]["x"] == 5
+    step = undo()
+    assert rpc("grid_get", **locator) == original
+    before = history()
+    rpc("grid_edit", **locator, operations=[move, dict(op="add_module", ref="$other", module_uuid=sine, x=5, y=2)],
+        error="overlaps")
+    assert rpc("grid_get", **locator) == original
+    assert history() == before
+    rpc("project_redo", **base, expected_step_id=step)
+    assert rpc("grid_get", **locator) == changed
+    print("GRID_ROLLBACK_OK", flush=True)
+
+    path = out / (name + ".bwpreset")
+    saved = rpc("device_save_preset", **locator, path=str(path))
+    assert saved["saved"] and saved["size_bytes"] == path.stat().st_size > 0
+    assert rpc("preset_get", path=str(path))["name"] == name
+    print("PRESET_WRITER_OK", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, required=True, help="Packaged client/bitwig_agent.py")
@@ -5725,6 +5782,8 @@ def main():
                             help="Verify a native project copy captures an immediately preceding VST3 edit")
     standalone.add_argument("--clip-automation-authoring-only", action="store_true",
                             help="Verify copying into the Launcher and bulk automation authoring")
+    standalone.add_argument("--undo-only", action="store_true",
+                            help="Verify clip and Grid rollback, Undo/Redo and the native preset writer")
     standalone.add_argument("--drum-sampler-only", action="store_true",
                             help="Verify Drum Machine pads and single-sample and multisample zone settings")
     standalone.add_argument("--recording-only", action="store_true", help="Verify recording in its own project")
@@ -5791,6 +5850,10 @@ def main():
     settings = rpc("project_update", **base, tempo_bpm=120, numerator=7, denominator=8, title=name)
     assert settings["tempo_bpm"] == 120 and settings["time_signature"] == [7, 8]
     assert rpc("project_get")["metadata"]["title"] == name
+    if args.undo_only:
+        test_pending_undo(rpc, base, args.out.resolve(), name)
+        assert rpc("project_close", **base, save=False)["closed"]
+        return
     if args.project_workflows_only:
         test_project_workflows(rpc, base, args.out.resolve(), name, wait_for_project)
         return

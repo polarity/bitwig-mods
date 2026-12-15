@@ -3,12 +3,19 @@
 Status: verified findings from mod development. See
 [Recipe Lab validation](recipe-lab-validation.md) for complete host checks.
 
+## Agent Bridge field remapping on Bitwig 6.1.10 � 2026-12-15
+
+- Agent Bridge dev.71 failed in `PendingUndo.<clinit>` with `NoSuchFieldException: dhd.iMb` during clip and Grid edits. The installed Patchbay copy stayed on dev.71 because the earlier dev.72 test used a separate loader directory.
+- The [published dev.72 ZIP](https://github.com/polarity/bitwig-mods/releases/tag/agent-bridge-v0.1.0-dev.72) writes the flag directly. In the prepared helper, `javap -p -c` shows `dhb.iMb:Z` on 6.1.7 and `dhd.pHP:Z` on 6.1.10.
+- The remaining string lookup was in [NativePresetFiles.WriteTask](../agent-bridge/src/com/bitwig/mods/agentbridge/NativePresetFiles.java). Offline preparation accepted dev.72 even though the writer still looked for `Bqk` on `FBs`. In dev.73 the direct read registers `a3u.Bqk` in `uses.tsv` and resolves to `FBs.KvU` on 6.1.10. Check the prepared class for a public Exception field and exercise the writer in the host.
+- [Live checks](../agent-bridge/README.md#undo-and-preset-compatibility) used separate fresh projects with only Agent Bridge enabled on Windows 6.1.10. The published dev.72 passed the clip and Grid portion. Dev.73 also saved and read back a Poly Grid preset. No live 6.1.7 run or forced native writer failure was performed.
+
 ## Dettato disappears from the audio clip menu — 2026-12-14
 
 - On Windows Bitwig 6.1.10 with Patchbay 0.36.0-dev.17, Dettato dev.3 failed in the menu visibility predicate. BitwigStudio.log reported `NoSuchFieldException: dhd.iMb` during `ClipConversion` initialization.
 - Patchbay remapped the 6.1.7 class but could not translate a field name passed as a string to `findVarHandle`. In [ClipConversion.java](../dettato-audio-to-midi/src/com/bitwig/mods/dettato/ClipConversion.java), dev.4 writes `pending.iMb` directly after rollback so Patchbay can translate the reference and grant access.
 - Offline import and preparation passed on Windows 6.1.7 and 6.1.10 using the 6.1.10 runtime and icons. On 6.1.10, check the prepared helper with `javap -p -c` for `putfield dhd.pHP:Z` and the replacement class for `public boolean pHP`. Both checks and class initialization passed. Menu visibility and rollback still need a live test.
-- [Agent Bridge dev.72](../agent-bridge/src/com/bitwig/mods/agentbridge/PendingUndo.java) and [Recipe Lab dev.25](../recipe-lab/src/com/bitwig/mods/recipelab/PendingUndo.java) had the same reflective lookup in their predecessors. Both now use the direct field write. Each passed 6.1.7 preparation and Recipe Lab passed its packaged tests. On 6.1.10, all three ZIPs prepared together with five dependencies. Both PendingUndo classes and ClipConversion initialized successfully and emitted the same mapped field write. Native rollback remains untested in the host.
+- [Agent Bridge dev.72](../agent-bridge/src/com/bitwig/mods/agentbridge/PendingUndo.java) and [Recipe Lab dev.25](../recipe-lab/src/com/bitwig/mods/recipelab/PendingUndo.java) had the same reflective lookup in their predecessors. Both now use the direct field write. Each passed 6.1.7 preparation and Recipe Lab passed its packaged tests. On 6.1.10, all three ZIPs prepared together with five dependencies. Both PendingUndo classes and ClipConversion initialized successfully and emitted the same mapped field write. For the subsequent Agent Bridge host checks, see [Undo and preset compatibility](../agent-bridge/README.md#undo-and-preset-compatibility). Recipe Lab rollback still needs a host check.
 
 ## Native module parameter list loses stream types — 2026-12-03
 
