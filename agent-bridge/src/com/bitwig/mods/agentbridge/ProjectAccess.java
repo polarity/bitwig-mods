@@ -1111,7 +1111,7 @@ final class ProjectAccess {
             var channel = track.channel();
             var chains = new DeviceChains(channel.deviceChain(), this::id);
             return new TrackRouting.Channel(id(channel), channel.getTitle(), TrackStructure.model(channel).ocs(),
-                    chains.pluginTaps());
+                    chains.pluginTaps(), chains::noteTaps);
         }).toList();
     }
 
@@ -3521,21 +3521,32 @@ final class ProjectAccess {
                 && NativePlugins.format(plugin.egT()) != null ? plugin : null;
     }
 
-    private Map<String, Object> deviceInfo(Device device) {
-        UUID uuid = device instanceof ApiObject wrapper && wrapper.getTarget() instanceof utt model ? model.beI() : null;
+    private static UUID nativeUuid(Device device) {
+        return device instanceof ApiObject wrapper && wrapper.getTarget() instanceof utt model ? model.beI() : null;
+    }
+
+    /** The user's device name, or the name of its native type or plug-in. */
+    static String deviceName(Device device) {
         String name = device.getDisplayName();
-        if ((name == null || name.isBlank()) && uuid != null) {
-            odK type = SJF.Gef(uuid);
-            if (type != null) name = type.Gef();
-        }
-        var info = fields("id", id(device), "name", name, "native", device instanceof NativeDevice,
+        if (name != null && !name.isBlank()) return name;
+        UUID uuid = nativeUuid(device);
+        odK type = uuid == null ? null : SJF.Gef(uuid);
+        if (type != null) name = type.Gef();
+        if (name != null && !name.isBlank()) return name;
+        var plugin = hostedPlugin(device);
+        var processor = plugin == null ? null : plugin.dcC();
+        return processor == null ? name : processor.qzt();
+    }
+
+    private Map<String, Object> deviceInfo(Device device) {
+        UUID uuid = nativeUuid(device);
+        var info = fields("id", id(device), "name", deviceName(device), "native", device instanceof NativeDevice,
                 "device_uuid", uuid == null ? null : uuid.toString(), "active", device.getActive(),
                 "enabled", device.getEnabled().getValue());
         var plugin = hostedPlugin(device);
         if (plugin != null) {
             var type = plugin.egT();
             var processor = plugin.dcC();
-            if ((name == null || name.isBlank()) && processor != null) info.put("name", processor.qzt());
             info.put("format", NativePlugins.format(type));
             info.put("plugin_id", NativePlugins.pluginId(type));
             info.put("load_state", NativePlugins.loadState(processor));

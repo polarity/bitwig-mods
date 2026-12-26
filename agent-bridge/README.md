@@ -1,6 +1,6 @@
 # Project: Agent Bridge
 
-Prerelease **0.1.0-dev.74** built against Bitwig Studio **6.1.7 on Windows x64** and Patchbay
+Prerelease **0.1.0-dev.75** built against Bitwig Studio **6.1.7 on Windows x64** and Patchbay
 **0.36.0-dev.17**. The mod connects a local CLI and MCP clients to the active
 Bitwig project through the native document model.
 
@@ -1107,8 +1107,19 @@ tap. These routes have `kind: "plugin_output"` in the source list.
 
 Call `native_sidechain_get` with a track and native device, such as Compressor+,
 to discover its external inputs and eligible sources. For an Audio Sidechain
-modulator, supply the `modulator_id` returned by `modulator_add` or
-`modulator_list` along with its host. Omit `device_id` for a track modulator.
+or Note Sidechain modulator, supply the `modulator_id` returned by
+`modulator_add` or `modulator_list` along with its host. Omit `device_id` for a
+track modulator.
+
+Each input's `signal` is `audio` or `notes`. A note input, such as those of Note
+Sidechain and Note Receiver, lists the note sources from Bitwig's routing menu:
+
+| `kind` | `route_id` | Source |
+| --- | --- | --- |
+| `track` | `<track>/notes` | Notes after the track's devices |
+| `device_output` | `<device>/notes` | Note output of a device, including devices in nested chains |
+
+Note inputs don't accept audio routes, and audio inputs don't accept note routes.
 
 Choose a `route_id` from the selector's `routing.inputs` and pass it to
 `native_sidechain_set`. Use `none` to restore the default input. Pass
@@ -1443,8 +1454,8 @@ and its Mix control in both formats. Pass `--plugin-name` and
 VST3 and sidechain audio with Polarity-SC-Dark. The default sidechain format
 is CLAP. Pass `--plugin-routing-format vst3` to verify the VST3 build. Pass
 `--native-sidechain-only` to check Compressor+, track and device Audio
-Sidechain modulators, rendered Tool ducking, invalid source rejection, Undo and
-project reopening. Pass
+Sidechain modulators, Note Sidechain and Note Receiver sources, rendered Tool
+ducking, invalid source rejection, Undo and project reopening. Pass
 `--presets-only` to test native preset creation and reload. Add
 `--media-preset <file.bwpreset>` with a sample-backed Poly Grid preset to
 verify embedded media. Pass

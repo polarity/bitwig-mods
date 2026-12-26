@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static com.bitwig.mods.agentbridge.ProjectAccess.fields;
 
@@ -31,7 +32,8 @@ final class TrackRouting {
     private TrackRouting() {}
 
     record PluginTap(String routeId, String name, CQk endpoint) {}
-    record Channel(String id, String name, PiT track, List<PluginTap> pluginTaps) {}
+    record NoteTap(String routeId, String name, vwE endpoint) {}
+    record Channel(String id, String name, PiT track, List<PluginTap> pluginTaps, Supplier<List<NoteTap>> noteTaps) {}
 
     private record Route(String id, String name, String kind, String trackId, Object endpoint, Runnable apply) {
         Map<String, Object> info() {
@@ -61,13 +63,27 @@ final class TrackRouting {
     }
 
     static Map<String, Object> sidechain(CmH document, jN selector, List<Channel> channels) {
-        var routes = inputs(document, selector, null, channels);
+        return sidechain(selector, inputs(document, selector, null, channels));
+    }
+
+    static Map<String, Object> noteSidechain(jN selector, List<Channel> channels) {
+        return sidechain(selector, noteInputs(selector, channels));
+    }
+
+    private static Map<String, Object> sidechain(jN selector, Map<String, Route> routes) {
         return fields("input", current(routes, selector.LYs()),
                 "inputs", routes.values().stream().map(Route::info).toList());
     }
 
     static void setSidechain(CmH document, jN selector, List<Channel> channels, String id) {
-        var routes = inputs(document, selector, null, channels);
+        setSidechain(selector, inputs(document, selector, null, channels), id);
+    }
+
+    static void setNoteSidechain(jN selector, List<Channel> channels, String id) {
+        setSidechain(selector, noteInputs(selector, channels), id);
+    }
+
+    private static void setSidechain(jN selector, Map<String, Route> routes, String id) {
         var route = routes.get(id);
         if (route == null) {
             throw new RequestError("route_unavailable", "This source is unavailable or would create feedback. Refresh the sidechain source list.");
@@ -105,6 +121,22 @@ final class TrackRouting {
                         add(routes, new Route(tap.routeId(), channel.name() + " · " + tap.name(),
                                 "plugin_output", channel.id(), tap.endpoint(), () -> tap.endpoint().beI(input)));
                     }
+                }
+            }
+        }
+        return routes;
+    }
+
+    /** The sources in Bitwig's menu for a note sidechain: each track's notes, then its devices' note outputs. */
+    private static Map<String, Route> noteInputs(jN input, List<Channel> channels) {
+        var routes = new LinkedHashMap<String, Route>();
+        add(routes, new Route("none", "No input", "none", null, null, input::scr));
+        for (Channel channel : channels) {
+            inputRoute(routes, input, channel, "notes", "Notes", channel.track.oRH());
+            for (NoteTap tap : channel.noteTaps().get()) {
+                if (input.Gef((Object) tap.endpoint())) {
+                    add(routes, new Route(tap.routeId(), channel.name() + " · " + tap.name(),
+                            "device_output", channel.id(), tap.endpoint(), () -> tap.endpoint().beI(input)));
                 }
             }
         }

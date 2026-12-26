@@ -80,6 +80,20 @@ final class DeviceChains {
         return result;
     }
 
+    /** Note outputs of the track's devices, including devices in nested chains. */
+    List<TrackRouting.NoteTap> noteTaps() {
+        var result = new ArrayList<TrackRouting.NoteTap>();
+        for (Chain chain : allChains(root)) {
+            for (Entry entry : entries(chain)) {
+                if (!entry.model().sBA()) continue; // the device declares a note output
+                String name = ProjectAccess.deviceName(entry.api());
+                result.add(new TrackRouting.NoteTap(id.apply(entry.model()) + "/notes",
+                        chain.owner() == null ? name : chain.name() + " · " + name, entry.model().fBD()));
+            }
+        }
+        return result;
+    }
+
     Map<String, Object> addLayer(Entry parent, String name, Function<Device, Map<String, Object>> info) {
         if (!(parent.model().gru() instanceof KFW container)) {
             throw Arguments.invalid("Choose a native device with a parallel layer container.");
