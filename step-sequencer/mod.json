@@ -19,6 +19,10 @@
   },
   "requires": [
     {
+      "id": "notifications-framework",
+      "min_version": "0.3.0-dev.1"
+    },
+    {
       "id": "piano-roll-framework",
       "min_version": "0.1.0-dev.10"
     }

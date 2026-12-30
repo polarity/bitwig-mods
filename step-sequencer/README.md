@@ -1,6 +1,6 @@
 # Piano Roll: Step Sequencer
 
-Tester build. Enable Framework: Piano Roll, which ships with Patchbay.
+Tester build. Enable Framework: Piano Roll and Framework: Notifications, which ship with Patchbay.
 
 Open a MIDI clip in the Detail Editor and click **Show Steps** below Drum/Hybrid. Click a step to add or remove a note. Start on an empty step and drag across the grid to draw more notes in one undo step. Select **Velocity**, **Offset**, **Length**, **Repeat**, **Pitch**, or **Chance** in the footer and drag an occupied step vertically to adjust that value. Press Escape to cancel the gesture.
 
