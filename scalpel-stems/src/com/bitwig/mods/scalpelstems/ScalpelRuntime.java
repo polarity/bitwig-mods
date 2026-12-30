@@ -3,14 +3,14 @@ package com.bitwig.mods.scalpelstems;
 import static com.bitwig.mods.scalpelstems.ScalpelActions.MOD_NAME;
 
 import bml.api.Bml;
-import com.bitwig.mods.audioanalysis.AudioAnalysis;
-import com.bitwig.mods.audioanalysis.Commands;
-import com.bitwig.mods.audioanalysis.Download;
-import com.bitwig.mods.audioanalysis.Installer;
-import com.bitwig.mods.audioanalysis.Jobs;
-import com.bitwig.mods.audioanalysis.Platform;
-import com.bitwig.mods.audioanalysis.PythonBuild;
-import com.bitwig.mods.audioanalysis.RuntimePaths;
+import patchbay.mods.audio_analysis_runtime.AudioAnalysis;
+import patchbay.mods.audio_analysis_runtime.Commands;
+import patchbay.mods.audio_analysis_runtime.Download;
+import patchbay.mods.audio_analysis_runtime.Installer;
+import patchbay.mods.audio_analysis_runtime.Jobs;
+import patchbay.mods.audio_analysis_runtime.Platform;
+import patchbay.mods.audio_analysis_runtime.PythonBuild;
+import patchbay.mods.audio_analysis_runtime.RuntimePaths;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;

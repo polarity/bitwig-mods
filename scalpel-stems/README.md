@@ -2,7 +2,7 @@
 
 This Patchbay mod adds local stem separation to the arranger audio clip menu. It
 uses HTDemucs for songs and Scalpel's MDX23C DrumSep workflow for individual drum
-elements. Install **Helper: Audio Analysis** and **Framework: Actions and Menus**
+elements. Install **Audio Analysis Helper** and **Framework: Actions and Menus**
 with the mod. The helper's Audio Analysis setup is independent of Scalpel Stem Separation.
 
 ## Use

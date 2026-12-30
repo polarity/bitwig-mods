@@ -3,10 +3,10 @@ package com.bitwig.mods.dettato;
 import bml.actions.ActionContext;
 import bml.actions.ActionProvider;
 import bml.actions.Actions;
-import com.bitwig.mods.audioanalysis.Dialogs;
-import com.bitwig.mods.audioanalysis.Jobs;
-import com.bitwig.mods.audioanalysis.RuntimeActions;
-import com.bitwig.mods.audioanalysis.Ui;
+import patchbay.mods.audio_analysis_runtime.Dialogs;
+import patchbay.mods.audio_analysis_runtime.Jobs;
+import patchbay.mods.audio_analysis_runtime.RuntimeActions;
+import patchbay.mods.audio_analysis_runtime.Ui;
 
 import java.nio.file.Files;
 import java.util.concurrent.TimeUnit;

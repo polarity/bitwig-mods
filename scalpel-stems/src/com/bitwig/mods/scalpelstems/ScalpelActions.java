@@ -5,12 +5,12 @@ import bitwig.obf.vFg; // timeline interval
 import bml.actions.ActionContext;
 import bml.actions.ActionProvider;
 import bml.actions.Actions;
-import com.bitwig.mods.audioanalysis.AudioSelection;
-import com.bitwig.mods.audioanalysis.Dialogs;
-import com.bitwig.mods.audioanalysis.Insert;
-import com.bitwig.mods.audioanalysis.Jobs;
-import com.bitwig.mods.audioanalysis.RuntimeActions;
-import com.bitwig.mods.audioanalysis.Ui;
+import patchbay.mods.audio_analysis_runtime.AudioSelection;
+import patchbay.mods.audio_analysis_runtime.Dialogs;
+import patchbay.mods.audio_analysis_runtime.Insert;
+import patchbay.mods.audio_analysis_runtime.Jobs;
+import patchbay.mods.audio_analysis_runtime.RuntimeActions;
+import patchbay.mods.audio_analysis_runtime.Ui;
 import com.bitwig.ramona.core.oDc; // native document object
 
 import java.nio.file.Path;
