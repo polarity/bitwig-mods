@@ -1577,7 +1577,7 @@
   },
   {
     "name": "native_sidechain_get",
-    "description": "Read sidechain inputs and eligible sources for a Bitwig-native device or modulator. For Audio Sidechain, also returns detector low_cut_hz, high_cut_hz, rise_ms, fall_ms, and peak/rms mode. Pass its modulator_id and host device_id, or omit device_id for a track modulator.",
+    "description": "Read sidechain inputs and eligible sources for a Bitwig-native device or modulator. Each input's signal is audio or notes; note inputs such as Note Sidechain and Note Receiver list note sources. For Audio Sidechain, also returns detector low_cut_hz, high_cut_hz, rise_ms, fall_ms, and peak/rms mode. Pass its modulator_id and host device_id, or omit device_id for a track modulator.",
     "annotations": {"readOnlyHint": true, "openWorldHint": false},
     "inputSchema": {"type": "object", "additionalProperties": false, "required": ["track_id"],
       "anyOf": [{"required": ["device_id"]}, {"required": ["modulator_id"]}],

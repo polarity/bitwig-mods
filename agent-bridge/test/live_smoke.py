@@ -838,6 +838,102 @@ def test_native_sidechains(rpc, base, out):
     print(f"NATIVE_SIDECHAIN_OK Tool {baseline:.2f} to {ducked:.2f} dBFS RMS, Compressor+, track modulator and Undo")
 
 
+def note_timeline(rpc, base, owner):
+    job = rpc("project_analyze_audio", **base, mode="stems", track_ids=[owner["track_id"]],
+              start_beat=0, end_beat=4, timeline={"resolution_ms": 25})
+    track, = poll_analysis(rpc, job)["tracks"]
+    levels = [-120 if level is None else max(level, -120) for level in track["timeline"]["rms_db"]]
+    on, off = [], []
+    for index, level in enumerate(levels):  # 25 ms is 0.05 beat; notes sound for the first 0.4 of each beat
+        phase = index * 0.05 % 1
+        if 0.1 <= phase < 0.35:
+            on.append(level)
+        elif 0.75 <= phase < 0.95:
+            off.append(level)
+    return on, off
+
+
+def test_note_sidechains(rpc, base):
+    def track(name):
+        return dict(base, track_id=rpc("track_add", **base, name=name, kind="instrument")["id"])
+
+    def device(owner, name):
+        return dict(owner, device_id=rpc("device_add_native", **owner, device_name=name)["id"])
+
+    key, program, receiver = track("Note Key"), track("Note Program"), track("Note Receiver")
+    rpc("clip_add_notes", **key, name="Note Key", start_beat=0, length_beats=4, notes=[
+        {"key": 60, "start_beat": beat, "length_beats": 0.4, "velocity": 1} for beat in range(4)])
+    source = f"{key['track_id']}/notes"
+    key_device = device(key, "Note Transpose")["device_id"]
+    layer = device(key, "Note FX Layer")
+    chain = rpc("device_chain_add", **layer, name="Nested")["id"]
+    nested = rpc("device_add_native", **key, device_name="Note Transpose", chain_id=chain)["id"]
+    device(program, "Test Tone")
+    tool = device(program, "Tool")
+    modulator = rpc("modulator_add", **tool, modulator_name="Note Sidechain")
+    target = dict(tool, modulator_id=modulator["id"])
+    rpc("modulation_set", **target, parameter_id="VOLUME", depth=-0.6)
+    note_receiver = device(receiver, "Note Receiver")
+    device(receiver, "Polymer")
+    results = {}
+    for name, owner in (("Note Sidechain", target), ("Note Receiver", note_receiver)):
+        port = native_sidechain_input(rpc, owner)
+        routes = {item["route_id"]: item for item in port["routing"]["inputs"]}
+        assert port["signal"] == "notes" and port["routing"]["input"]["route_id"] == "none", port
+        assert routes[source]["name"] == "Note Key · Notes", routes
+        assert routes[f"{key_device}/notes"]["name"] == "Note Key · Note Transpose", routes
+        assert routes[f"{nested}/notes"]["name"] == "Note Key · Nested · Note Transpose", routes
+        assert {item["kind"] for item in routes.values()} <= {"none", "track", "device_output"}, routes
+        assert all(route == "none" or route.endswith("/notes") for route in routes), routes
+        rpc("native_sidechain_set", **owner, route_id=f"{key['track_id']}/post_fader", error="unavailable")
+        silent = note_timeline(rpc, base, owner)
+        for route in (f"{key_device}/notes", source):
+            changed, = rpc("native_sidechain_set", **owner, route_id=route)["sidechains"]
+            assert changed["routing"]["input"] == routes[route], changed
+            results[name, route] = note_timeline(rpc, base, owner)
+        assert rpc("project_undo", **base, expected_label="Agent: Set Native Sidechain")["undone"]
+        assert native_sidechain_input(rpc, owner)["routing"]["input"]["route_id"] == f"{key_device}/notes"
+        rpc("native_sidechain_set", **owner, route_id="none")
+        assert native_sidechain_input(rpc, owner)["routing"]["input"]["route_id"] == "none"
+        cleared = note_timeline(rpc, base, owner)
+        rpc("native_sidechain_set", **owner, route_id=source)
+        for on, off in (silent, cleared):
+            if owner is target:
+                assert max(on + off) - min(on + off) < 0.5 and min(on) > -100, (on, off)
+            else:
+                assert max(on + off) <= -100, (on, off)
+    for route in (f"{key_device}/notes", source):
+        on, off = results["Note Sidechain", route]
+        assert max(on) < min(off) - 3, (route, on, off)
+        on, off = results["Note Receiver", route]
+        assert min(on) > -60, (route, on, off)
+    audio = rpc("modulator_add", **tool, modulator_name="Audio Sidechain")
+    port = native_sidechain_input(rpc, dict(tool, modulator_id=audio["id"]))
+    assert port["signal"] == "audio" and not any(
+        item["route_id"].endswith("/notes") for item in port["routing"]["inputs"]), port
+    rpc("modulator_delete", **tool, modulator_id=audio["id"])
+    on, off = results["Note Sidechain", source]
+    print(f"NOTE_SIDECHAIN_OK Tool {max(off):.2f} to {min(on):.2f} dBFS RMS on notes, Note Receiver, device source and Undo")
+
+
+def check_note_sidechain_reopen(rpc, project):
+    base = {"project_id": project["project_id"]}
+    tracks = {item["name"]: item["id"] for item in project["tracks"]}
+    source = f"{tracks['Note Key']}/notes"
+    program, receiver = dict(base, track_id=tracks["Note Program"]), dict(base, track_id=tracks["Note Receiver"])
+    devices = {item["name"]: item["id"] for owner in (program, receiver)
+               for item in rpc("device_chain_list", **owner)["chain"]["devices"]}
+    tool = dict(program, device_id=devices["Tool"])
+    modulator, = rpc("modulator_list", **tool)["modulators"]
+    for owner in (dict(tool, modulator_id=modulator["id"]), dict(receiver, device_id=devices["Note Receiver"])):
+        assert native_sidechain_input(rpc, owner)["routing"]["input"]["route_id"] == source
+    on, off = note_timeline(rpc, base, program)
+    assert max(on) < min(off) - 3, (on, off)
+    on, off = note_timeline(rpc, base, receiver)
+    assert min(on) > -60, (on, off)
+    print("NOTE_SIDECHAIN_REOPEN_OK Note Sidechain and Note Receiver sources and their effect")
+
+
 def check_native_sidechain_reopen(rpc, project):
     tracks = {item["name"]: item["id"] for item in project["tracks"]}
     owner = dict(project_id=project["project_id"], track_id=tracks["Native Sidechain Program"])
@@ -6234,12 +6330,15 @@ def main():
         out = args.out.resolve()
         saved = Path(rpc("project_save_as", **base, path=str(out / f"{name}.bwproject"))["path"])
         test_native_sidechains(rpc, base, out)
+        test_note_sidechains(rpc, base)
         rpc("project_save", **base)
         copy = out / f"{name} Copy"
         shutil.copytree(saved.parent, copy)
         assert rpc("project_open", path=str(copy / saved.name))["opened"]
         restored = wait_for_project(lambda state: state["path"] == str(copy / saved.name))
         check_native_sidechain_reopen(rpc, restored)
+        activate_test_engine(rpc, {"project_id": restored["project_id"]})
+        check_note_sidechain_reopen(rpc, restored)
         test_mcp(command, restored["project_id"])
         print("NATIVE_SIDECHAIN_REOPEN_OK device and modulator routes and Tool mapping")
         return

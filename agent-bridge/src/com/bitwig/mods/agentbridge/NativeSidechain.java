@@ -1,6 +1,8 @@
 package com.bitwig.mods.agentbridge;
 
+import bitwig.obf.DpH; // routing component that declares its accepted source types
 import bitwig.obf.nnO; // native sidechain component
+import bitwig.obf.u3W; // source types offered by the native routing menu
 import com.bitwig.flt.document.core.master.CmH;
 import com.bitwig.ramona.core.m1k; // document descendant search
 import com.bitwig.ramona.core.ytz;
@@ -12,7 +14,7 @@ import java.util.function.Function;
 import static com.bitwig.mods.agentbridge.ProjectAccess.fields;
 import static com.bitwig.mods.agentbridge.ProjectAccess.missing;
 
-/** Audio source selectors embedded in native device and modulator contents. */
+/** Audio and note source selectors embedded in native device and modulator contents. */
 final class NativeSidechain {
     private final List<nnO> ports;
     private final Function<Object, String> id;
@@ -28,7 +30,13 @@ final class NativeSidechain {
         return ports.stream().map(port -> fields(
                 "input_id", id.apply(port),
                 "name", port.az_(),
-                "routing", TrackRouting.sidechain(document, port.DIi(), channels))).toList();
+                "signal", notes(port) ? "notes" : "audio",
+                "routing", notes(port) ? TrackRouting.noteSidechain(port.DIi(), channels)
+                        : TrackRouting.sidechain(document, port.DIi(), channels))).toList();
+    }
+
+    private static boolean notes(nnO port) {
+        return ((DpH) port).beI().contains(u3W.MgQ); // track note sources
     }
 
     void set(CmH document, List<TrackRouting.Channel> channels, Arguments args) {
@@ -43,6 +51,7 @@ final class NativeSidechain {
             port = ports.getFirst();
         }
         if (port.zFd()) throw Arguments.invalid("This sidechain input is read-only.");
-        TrackRouting.setSidechain(document, port.DIi(), channels, args.string("route_id"));
+        if (notes(port)) TrackRouting.setNoteSidechain(port.DIi(), channels, args.string("route_id"));
+        else TrackRouting.setSidechain(document, port.DIi(), channels, args.string("route_id"));
     }
 }
