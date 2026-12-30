@@ -12,6 +12,7 @@ import bitwig.obf.dWx; // native row or column
 import bitwig.obf.epe; // modifiers
 import bitwig.obf.epf; // mouse button
 import bml.api.Settings;
+import bml.notifications.Notifications;
 import bml.pianoroll.Edit;
 import bml.pianoroll.Listening;
 import bml.pianoroll.PianoRoll;
@@ -579,7 +580,7 @@ final class StepWidget extends dvm {
                 try {
                     action.run();
                 } catch (Refused | IllegalArgumentException refused) {
-                    PianoRoll.notification(refused.getMessage());
+                    Notifications.toast(refused.getMessage());
                 } catch (RuntimeException | LinkageError failure) {
                     StepSequencer.MOD.log("Could not update the step sequencer", failure);
                 } finally {
@@ -661,7 +662,7 @@ final class StepWidget extends dvm {
                     refresh();
                 }
             } catch (Refused | IllegalArgumentException refused) {
-                PianoRoll.notification(refused.getMessage());
+                Notifications.toast(refused.getMessage());
             } catch (RuntimeException | LinkageError failure) {
                 StepSequencer.MOD.log("Could not change the lane length", failure);
             } finally {
@@ -890,7 +891,7 @@ final class StepWidget extends dvm {
                     refresh();
                 }
             } catch (Refused | IllegalArgumentException refused) {
-                PianoRoll.notification(refused.getMessage());
+                Notifications.toast(refused.getMessage());
             } catch (RuntimeException | LinkageError failure) {
                 StepSequencer.MOD.log("Could not edit the step", failure);
             } finally {
