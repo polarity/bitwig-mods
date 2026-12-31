@@ -1,7 +1,7 @@
 package com.bitwig.mods.scalpelstems;
 
-import com.bitwig.mods.audioanalysis.Platform;
-import com.bitwig.mods.audioanalysis.Ui;
+import patchbay.mods.audio_analysis_runtime.Platform;
+import patchbay.mods.audio_analysis_runtime.Ui;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

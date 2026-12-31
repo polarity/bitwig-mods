@@ -2,7 +2,7 @@
   "release": 21,
   "kit": true,
   "classpath_mods": [
-    "audio-analysis-runtime@0.1.0-dev.4",
+    "audio-analysis-runtime@1.0.0",
     "action-menu-composition-framework@0.9.0-dev.4"
   ]
 }

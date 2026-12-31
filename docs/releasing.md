@@ -104,9 +104,9 @@ panel interaction, project reopening, Undo/Redo and audio acceptance require the
 ### Dettato Audio to MIDI
 
 Use `--mod dettato-audio-to-midi` with Windows Bitwig 6.1.7, Patchbay
-0.36.0-dev.17 and `--dependency-package <audio-analysis-runtime-0.1.0-dev.4.zip>`.
+0.36.0-dev.17 and `--dependency-package <audio-analysis-runtime-1.0.0.zip>`.
 The required helper is available from the
-[Patchbay Mods tester release](https://github.com/shaboogen-dev/Mods/releases/tag/tester-2026-11-14).
+[Mods for Patchbay 1.0 release](https://github.com/shaboogen-dev/Mods/releases/tag/1.0.0).
 The build checks installation, checksums and offline preparation. See the
 [Arranger test](../dettato-audio-to-midi/test/arranger_timing.py) for the live
 trim and stretch fixture.
@@ -130,8 +130,8 @@ to be verified.
 Use `--mod scalpel-stems` with stock Windows Bitwig 6.1.4, JDK 25.0.4.1 and
 [Patchbay 0.36.0-dev.16](https://github.com/shaboogen-dev/Patchbay/releases/tag/0.36.0-dev.16)
 for its Actions and Menus 0.8.0-dev.1 build dependency.
-Pass `--dependency-package <audio-analysis-runtime-0.1.0-dev.4.zip>` with the
-[released helper ZIP](https://github.com/shaboogen-dev/Mods/releases/tag/tester-2026-11-14).
+Pass `--dependency-package <audio-analysis-runtime-1.0.0.zip>` with the
+[released helper ZIP](https://github.com/shaboogen-dev/Mods/releases/tag/1.0.0).
 Use the same option with `check_package.py` when checking other Bitwig builds.
 Install the helper first for a manual tester install.
 

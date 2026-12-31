@@ -17,7 +17,7 @@
   "targets": {},
   "hooks": [],
   "requires": [
-    {"id": "audio-analysis-runtime", "min_version": "0.1.0-dev.4"},
+    {"id": "audio-analysis-runtime", "min_version": "1.0.0"},
     {"id": "action-menu-composition-framework", "min_version": "0.9.0-dev.4"}
   ],
   "resources": {

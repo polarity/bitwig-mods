@@ -3,7 +3,7 @@
 Tester build for Bitwig Studio 6.1.7 on Windows x64, Linux x64 and macOS 12+
 (Apple silicon and Intel). Linux requires glibc 2.28 or newer for PyTorch. Requires Patchbay
 0.36.0-dev.17, **Framework: Actions and Menus** 0.9.0-dev.4 or newer and
-**Helper: Audio Analysis** 0.1.0-dev.4 or newer.
+**Audio Analysis Helper** 1.0.0 or newer.
 
 ## Use
 
